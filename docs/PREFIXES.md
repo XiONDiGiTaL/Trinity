@@ -63,9 +63,54 @@ A plugin cannot claim a reserved first segment as a host namespace.
 3. If a neutral prefix matches, classify as `portable` (`trinity.`) or `abi` (`nxp.`).
 4. If a host prefix or alias matches, classify as `host` and report both the canonical prefix and the alias used.
 5. If a syntactically valid name has no registered owner, classify as `unknown`.
-6. Never silently accept an unknown owner.
+6. Catalog and launcher consumers reject an unknown owner; they do not silently grant a host prefix.
 
 A host answers for its own prefix and no other host's prefix. A shared plugin must use `trinity.` for portable services, not a host name.
+
+## 4a. Runtime third-party provider namespaces
+
+The static catalog above covers Trinity, NXP and the three hosts. The runtime
+registry deliberately supports a fourth case: an independently developed
+third-party provider that is not listed in `shared/prefixes.json`.
+
+A runtime provider identity is exactly two canonical segments:
+
+```text
+<owner>.<project>
+```
+
+Its interface names begin with that identity and add at least one local
+segment:
+
+```text
+mikel.charloader.roster
+mikel.charloader.characters
+mikel.appearance-editor.metadata
+```
+
+The following remain protected as the first provider segment: `trinity`,
+`nxp`, all host canonical prefixes and aliases, and the reserved first
+segments listed above. A provider cannot publish under `trinity.*`, `nxp.*`,
+`emblemweave.*`, `fefw-recomp.*`, `obeliskchamber.*`, or a reserved name such
+as `core.*`.
+
+Unknown third-party namespaces are accepted through a cooperative claim rule:
+
+1. The first successful `provide` under a valid two-segment provider identity
+   establishes that provider in the process.
+2. The first registration of an interface name wins. A conflicting version or
+   table is rejected, not replaced.
+3. The claim is process-local and is not authenticated. Native DLLs are trusted
+   under Trinity's security model; the registry prevents accidental collisions
+   and documents ownership conventions. It is not a security sandbox.
+4. A durable/global claim registry, signature or account is future work.
+
+This is why the static classifier can still say `unknown` for a name that the
+runtime registry accepts: the catalog describes known host/neutral ownership,
+while the runtime registry permits a canonical third-party provider to claim
+its own two-segment namespace. Both rules reject malformed names and reserved
+namespaces. The reference implementation is `src/registry.cpp`; the public
+header is `include/trinity/registry.h`.
 
 ## 5. Relationship to fefw-recomp issue #165
 
@@ -97,10 +142,12 @@ A native host can implement both. The compatibility adapter currently uses the l
 
 | Artifact | Role |
 | --- | --- |
-| `shared/prefixes.json` | Canonical registry |
+| `shared/prefixes.json` | Canonical host/neutral registry |
 | `shared/prefix-core.mjs` | JavaScript parser and classifier |
 | `shared/prefix-core.test.mjs` | Node tests |
-| `plugins/trinity_core/trinity_plugin.cpp` | C++ classifier and runtime check |
+| `include/trinity/registry.h` | Runtime provider/interface ABI |
+| `src/registry.cpp` | Runtime provider namespace and conflict enforcement |
+| `plugins/trinity_core/trinity_plugin.cpp` | C++ classifier, runtime check and panel |
 | `ui/trinity-ui.js` | Launcher registry card and interactive checker |
 | `tools/validate_plugin.py` | Manifest capability name validation |
 
@@ -110,7 +157,8 @@ The C++ and JavaScript classifiers intentionally share rules, not code. A future
 
 - Existing `NxModApi` symbols remain valid.
 - No host API version is changed by this specification.
-- A plugin that uses an unknown prefix is rejected by diagnostic tools but still loads if the host does not enforce the guard. Enforcement must be explicit, not accidental.
+- A plugin that uses an unknown prefix is rejected by the static catalog and diagnostic tools. The runtime registry may accept a canonical third-party *provider* namespace; that is a separate, explicit rule in section 4a, not a grant of a host or reserved prefix.
+- The registry does not change NXP or NxModApi entry points, and it is optional.
 - The reference plugin logs accepted and rejected sample names at initialization, so a runtime log shows the classifier is active.
 
 ## 9. Open decisions
@@ -120,3 +168,4 @@ The C++ and JavaScript classifiers intentionally share rules, not code. A future
 3. The final neutral name for the ObeliskChamber list interface.
 4. Whether a future `NxModApi` version 6 should expose the same registry or generate it from `shared/prefixes.json`.
 5. Whether duplicate ownership should fail a build or only a package validation.
+6. Whether a durable third-party namespace claim (beyond the process-local runtime rule) is needed.

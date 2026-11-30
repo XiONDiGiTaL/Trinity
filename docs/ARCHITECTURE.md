@@ -40,7 +40,7 @@ The launcher never loads plugin code. The runtime never trusts the launcher's ma
 
 ## 3. Public ABI
 
-The only public header is `include/nxp/nxp.h`.
+The public headers are `include/nxp/nxp.h` for the host ABI and `include/trinity/registry.h` for the optional plugin-to-plugin registry. `include/trinity/registry_client.h` declares the discovery helper; it is not a second registry.
 
 A plugin exports:
 
@@ -92,6 +92,7 @@ The current interfaces are all version 1:
 | `nxp.settings` | integer and string get/set, flush |
 | `nxp.files` | scoped read and write |
 | `nxp.frame` | one per-presented-frame callback |
+| `trinity.registry` | provider-owned interface publication, lookup, enumeration, withdrawal and diagnostics |
 
 ## 5. Lifecycle
 
@@ -99,7 +100,9 @@ The current interfaces are all version 1:
 loader finds module
   -> resolve nxp_get_plugin
   -> validate descriptor
+  -> optional nxmod_early (compatibility adapter, opt-in)
   -> build host table
+  -> registry is available as soon as Trinity.dll / libTrinity.so is loaded
   -> plugin init(host)
        -> discover interfaces
        -> load settings
@@ -125,6 +128,7 @@ A plugin that returns an error from `init` is not considered loaded. The host lo
 | `nxp.frame` callback | Game main thread once per presented frame |
 | `nxp.settings` | Any thread; the host serializes access |
 | `nxp.files` | Any thread; host-defined synchronization |
+| `trinity.registry` | Any thread; mutex-protected, no provider callbacks while locked |
 
 Rules:
 
@@ -188,7 +192,39 @@ The runtime:
 
 The `_` and `-` folder prefixes already disable a mod in the shared runtime lineage. The launcher should use that convention rather than inventing a second enabled flag.
 
-## 10. Prefixes
+## 10. Plugin interface registry
+
+The runtime owns one `trinity.registry` service, implemented in
+`src/registry.cpp` and linked only into `Trinity.dll` / `libTrinity.so`.
+Plugins never copy its storage. They reach the same instance through either
+`host->get_interface(host, "trinity.registry", 1)` or the exported
+`trinity_get_interface` symbol. The client in `src/registry_client.cpp` locates
+the already-loaded module (`Trinity.dll`, or `libTrinity.so` with
+`RTLD_NOLOAD` plus a `dl_iterate_phdr` fallback) and never loads a second copy.
+
+A registration consists of a provider identity, a fully qualified interface
+name, an interface version and a provider-owned table pointer. A provider is
+exactly two canonical segments (`owner.project`); an interface adds at least
+one local segment. First registration of a name wins. An identical repeated
+registration is idempotent; any other collision is rejected. Lookup uses a
+minimum compatible version. Enumeration supports a caller capacity and stride
+and returns the total active count. Withdrawal is owner-only and does not
+invalidate table pointers or registry-owned strings already handed out.
+
+All registry calls are thread-safe. The registry lock is never held while
+calling a host log callback, and the registry never calls into a provider. The
+provider table must be immutable and process-lifetime because the runtime does
+not unload modules. There is no lease or reference-count mechanism yet; a
+future hot-unload design needs one. See [`REGISTRY.md`](REGISTRY.md) for the
+ABI, result codes, pointer lifetime, early-order limits and examples.
+
+The compatibility adapter forwards `trinity.registry` to a native
+`NxModApi` v6 `get_interface` if present, then to the loaded Trinity module. It
+sets the advisory `NXP_CAP_REGISTRY` bit. Its `nxmod_early` export is opt-in
+with `NXP_ENABLE_EARLY` so an existing plugin's own early export is not
+shadowed.
+
+## 11. Prefixes
 
 Canonical names use a dotted, lowercase namespace. The first segment is the owner.
 
@@ -198,9 +234,9 @@ Canonical names use a dotted, lowercase namespace. The first segment is the owne
 - Short aliases are accepted as input but not written as canonical names.
 - Reserved names such as `core`, `ui`, `settings`, `files` and `frame` cannot be claimed as a first segment by a plugin.
 
-This follows the lookup shape proposed in fefw-recomp issue #165 while keeping NXP's host lookup separate from `NxModApi.get_interface`. See `PREFIXES.md`.
+This follows the lookup shape proposed in fefw-recomp issue #165 while keeping NXP's host lookup separate from `NxModApi.get_interface`. The static catalog and the runtime third-party provider policy are related but not identical; see `PREFIXES.md` section 4a.
 
-## 11. Cross-platform
+## 12. Cross-platform
 
 The ABI is C and the public header uses only fixed-width integers, size types and function pointers. That removes C++ name mangling and object layout, but not every binary risk.
 
@@ -231,7 +267,7 @@ Unresolved risks:
 
 Linux x64 is built as `libTrinity.so` and loaded by the native `dlopen` harness. No Linux game launcher or game runtime has been tested, and no single-binary-for-everything claim is made.
 
-## 12. Security model
+## 13. Security model
 
 A native plugin runs with the host's full rights. The file sandbox and manifest checks reduce accidents; they do not contain malicious code. The ecosystem must treat native plugins as trusted software.
 
@@ -246,12 +282,17 @@ The launcher should still:
 
 Code signing, a reviewed registry and automatic revocation are future work.
 
-## 13. Component map
+## 14. Component map
 
 | Component | Location | Status |
 | --- | --- | --- |
 | Public ABI | `include/nxp/nxp.h` | v1 implemented |
+| Registry ABI | `include/trinity/registry.h` | v1 implemented |
+| Registry service | `src/registry.cpp` | Implemented; process-wide singleton in the runtime module |
+| Registry discovery client | `src/registry_client.cpp` | Implemented; no module loading |
 | Compatibility host | `hosts/compat/nxmod_adapter.cpp` | Implemented; loaded in EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 |
+| Registry examples | `examples/registry_provider/`, `examples/registry_consumer/` | Separate native modules; cross-module test |
+| Registry tests | `tests/registry_test.cpp`, `tests/registry_module_test.cpp` | State machine and separate-module harness |
 | Reference plugin | `plugins/trinity_core/` | Implemented; build and reload after migration |
 | Minimal example | `examples/hello_panel/` | Implemented |
 | Host harness | `tests/nxp_host_test.cpp` | Implemented |
@@ -264,7 +305,7 @@ Code signing, a reviewed registry and automatic revocation are future work.
 | Native NXP adapters | Host checkouts | Not implemented |
 | Gameplay interface | None | Not designed |
 
-## 14. Decisions still open
+## 15. Decisions still open
 
 1. Whether a native host exposes NXP through `NxpHostApi` directly or through `NxModApi.get_interface` underneath.
 2. The final neutral name for ObeliskChamber's list-screen interface.

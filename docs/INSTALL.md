@@ -1,4 +1,4 @@
-# Install Trinity 0.2.0
+# Install Trinity 0.3.0
 
 End users do not need Visual Studio, CMake, a compiler, an SDK or any other
 development tool. Use the published archives or the installer below.
@@ -11,14 +11,14 @@ and error handling.
 
 | Platform | Archive | Payload |
 | --- | --- | --- |
-| Windows x64 | `Trinity-v0.2.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` |
-| Linux x64 | `Trinity-v0.2.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` and `include/nxp/nxp.h` |
+| Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` plus `include/nxp/nxp.h` and `include/trinity/*.h` |
+| Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` plus `include/nxp/nxp.h` and `include/trinity/*.h` |
 
 `SHA256SUMS` sits beside the archives. The install helper downloads that file
 first and refuses an archive whose SHA-256 does not match:
 
 ```bash
-curl -fLO https://github.com/XiONDiGiTaL/Trinity/releases/download/v0.2.0/SHA256SUMS
+curl -fLO https://github.com/XiONDiGiTaL/Trinity/releases/download/v0.3.0/SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
@@ -59,7 +59,8 @@ preserved. Launcher maintainers can use the prepared module and patches in
 This path was verified on all three hosts on 25 November 2026: root and
 `plugins/` placements (including a nested `TrinityCore/exefs` package) restored
 the 0.2.0 payload, and each game runtime logged `Trinity Core 0.2.0 on
-<host>`. The second EmblemWeave install at `X:\EmblemWeave` also staged a root DLL.
+<host>`. The 0.3.0 registry build has not yet been loaded by those game
+runtimes; its evidence is the native module harness, not a game install. The second EmblemWeave install at `X:\EmblemWeave` also staged a root DLL.
 With a generated valid INI that reuses the E: game dump, its runtime loaded
 Trinity on API 4. Its shader cache was empty, so translated draws were skipped;
 that is not a visual result.
@@ -70,8 +71,8 @@ The public helper is dependency-free Python 3 and installs only
 `<host>/mods/TrinityCore`:
 
 ```powershell
-python Trinity/tools/install_trinity.py --host-dir "X:\fefw-recomp-0.2.13" --version 0.2.0
-python Trinity/tools/install_trinity.py --host-dir "X:\ObeliskChamber-0.3.2" --version 0.2.0
+python Trinity/tools/install_trinity.py --host-dir "X:\fefw-recomp-0.2.13" --version 0.3.0
+python Trinity/tools/install_trinity.py --host-dir "X:\ObeliskChamber-0.3.2" --version 0.3.0
 ```
 
 It downloads from the official GitHub release, verifies the archive against
@@ -80,7 +81,7 @@ version unless `--force` is passed. A local archive can be used for an offline
 installation; the checksum file is still mandatory:
 
 ```powershell
-python Trinity/tools/install_trinity.py --archive .\Trinity-v0.2.0-windows-x64.zip --checksums .\SHA256SUMS --mods-dir .\mods
+python Trinity/tools/install_trinity.py --archive .\Trinity-v0.3.0-windows-x64.zip --checksums .\SHA256SUMS --mods-dir .\mods
 ```
 
 The fefw-recomp 0.2.13 runtime is `NxModApi` 3, so it installs and runs the
@@ -121,7 +122,7 @@ alone.
 Host releases that must work offline can vendor the verified payload:
 
 ```bash
-python Trinity/tools/install_trinity.py --version 0.2.0 --platform windows-x64 \
+python Trinity/tools/install_trinity.py --version 0.3.0 --platform windows-x64 \
   --bundle vendor/trinity
 ```
 

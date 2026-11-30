@@ -193,6 +193,13 @@ bool any_log_contains(const char* needle) {
     return false;
 }
 
+bool any_text_contains(const char* needle) {
+    for (const auto& line : g.text) {
+        if (contains(line, needle)) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -297,6 +304,14 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "the panel drew no text\n");
         close_module(module);
         return 1;
+    }
+    if (mode == "trinity") {
+        if (!any_text_contains("Generation") ||
+            !any_text_contains("No rejected registration attempts in this process.")) {
+            std::fprintf(stderr, "the panel does not show registry generation/diagnostics\n");
+            close_module(module);
+            return 1;
+        }
     }
 
     g.toggle_checkbox = true;

@@ -12,6 +12,7 @@ It is the phase 0 bridge. It is not the final native host adapter.
 | `add_panel`, `panel_visible` on API 4 or 5 | `nxp.ui` |
 | `read_file`, `write_file` on API 3 or later | `nxp.settings` and `nxp.files` |
 | `on_frame` | `nxp.frame` |
+| loaded `Trinity.dll` / `libTrinity.so`, or native NxModApi v6 `get_interface` | `trinity.registry` |
 
 On API 3 the plugin runs headless. It can still persist settings, read and write plugin-scoped files and use the frame hook. It must not pretend a panel exists.
 
@@ -41,7 +42,9 @@ The adapter rejects absolute paths, drive paths, empty components, `.` and `..` 
 
 ## Build
 
-The adapter is compiled into `trinity_core` and `nxp_demo` by the root `CMakeLists.txt`. It needs the public host headers, not the host source:
+The adapter is compiled into `trinity_core`, `nxp_demo`, the registry consumer example and `nxmod_adapter_test` by the root `CMakeLists.txt`. It needs the public host headers, not the host source:
+
+The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it only when the plugin's descriptor carries the appended `early` callback; a plugin with its own `nxmod_early` export must not enable it.
 
 ```text
 ../EmblemWeave/engine/fefw-recomp/runtime/include/nxrt/mod_api.h
@@ -50,10 +53,10 @@ The adapter is compiled into `trinity_core` and `nxp_demo` by the root `CMakeLis
 
 ## Limits
 
-- Windows only in the current implementation (`LoadLibrary`/Win32 file calls live in the host, but the adapter itself uses Win32 for path detection).
+- Host detection uses Win32 on Windows and `/proc/self/exe` on Linux; the native harness covers Linux loading, not a Linux game host.
 - No native export path for `nxp_get_plugin`; that comes from the plugin source.
 - No structured diagnostics.
-- No exception guard.
+- No exception guard around plugin callbacks.
 - No unload.
-- No Linux build.
 - `add_panel` on ObeliskChamber API 5 is source-consistent but not runtime-verified in the packaged host.
+- Registry discovery is optional; a missing Trinity module returns `NULL`.

@@ -16,7 +16,7 @@ The launcher keeps its existing pages, navigation, visual language and update pa
 | Platform | Archive | Payload |
 | --- | --- | --- |
 | Windows x64 | `Trinity-v<version>-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` |
-| Linux x64 | `Trinity-v<version>-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` and `include/nxp/nxp.h` |
+| Linux x64 | `Trinity-v<version>-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so`, `include/nxp/nxp.h` and `include/trinity/*.h` |
 
 Every release also publishes `SHA256SUMS` and `release.json`. `plugin.json` inside `TrinityCore` carries the plugin id, semantic version, NXP ABI range, supported host ids and entry paths.
 
@@ -45,7 +45,7 @@ Recommended order:
 `tools/install_trinity.py` implements this order without third-party Python packages:
 
 ```powershell
-python tools/install_trinity.py --host-dir "C:\path\to\host" --version 0.2.0
+python tools/install_trinity.py --host-dir "C:\path\to\host" --version 0.3.0
 ```
 
 It refuses traversal and absolute paths, installs only `TrinityCore`, keeps an installed equal or newer version unless `--force` is passed, and preserves `.nxp-settings.ini`. Use `--platform linux-x64` for a Linux payload.
@@ -55,7 +55,7 @@ It refuses traversal and absolute paths, installs only `TrinityCore`, keeps an i
 A host release that must work offline should vendor the verified payload instead of downloading at startup:
 
 ```bash
-python tools/install_trinity.py --version 0.2.0 --platform windows-x64 --bundle vendor/trinity
+python tools/install_trinity.py --version 0.3.0 --platform windows-x64 --bundle vendor/trinity
 ```
 
 Copy the staged `vendor/trinity/TrinityCore` into the host's bundled mods location, pin the release version and checksum in the host build, and copy it to the player's mods folder on first run when the installed copy is absent or older. Do not fetch a floating `latest` during startup, and do not delete the player's settings file during an update.
@@ -159,8 +159,8 @@ Useful messages name the missing condition and the next action:
 | --- | --- |
 | Plugin folder absent | "Trinity is not installed. Install it from the Mods page." |
 | Manifest invalid | "Trinity's plugin.json is invalid; reinstall the release." |
-| ABI mismatch | "Trinity 0.2.0 expects NXP ABI 1; this launcher provides ABI N." |
-| Host not supported | "Trinity 0.2.0 supports EmblemWeave, fefw-recomp and ObeliskChamber; this host is <id>." |
+| ABI mismatch | "Trinity 0.3.0 expects NXP ABI 1; this launcher provides ABI N." |
+| Host not supported | "Trinity 0.3.0 supports EmblemWeave, fefw-recomp and ObeliskChamber; this host is <id>." |
 | Wrong platform artifact | "This Trinity package is for Windows x64; this launcher needs libTrinity.so." |
 | Load declined | Show the runtime's own log line; do not reduce it to "mod failed". |
 

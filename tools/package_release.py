@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Build the two public Trinity plugin packages and their checksums.
 
-    python tools/package_release.py --version 0.2.0 \
+    python tools/package_release.py --version 0.3.0 \
         --windows build/Trinity.dll --linux build-linux/libTrinity.so --out dist
 
 The Windows archive is a ready-to-copy `TrinityCore` mod folder. The Linux
-archive carries the native library, plugin manifest and public header. Both
-archives include the install notes and compatibility limits; the sidecar
-SHA256SUMS is what the installer and host release checks verify.
+archive carries the native library, plugin manifest and public headers. Both
+archives include the registry client source, install notes and compatibility
+limits; the sidecar SHA256SUMS is what the installer and host release checks
+verify.
 """
 from __future__ import annotations
 
@@ -63,7 +64,7 @@ def stage_common(version: str, plugin_dir: Path) -> None:
                 "title": "Trinity Core",
                 "author": "XiONDiGiTaL",
                 "version": version,
-                "description": "Shared NXP services for EmblemWeave, fefw-recomp and ObeliskChamber: host discovery, settings, a native panel and a frame hook.",
+                "description": "Shared NXP services for EmblemWeave, fefw-recomp and ObeliskChamber: host discovery, settings, a native panel, a frame hook and the trinity.registry plugin interface registry.",
                 "source": "https://github.com/XiONDiGiTaL/Trinity",
             },
             indent=2,
@@ -77,7 +78,8 @@ def stage_common(version: str, plugin_dir: Path) -> None:
             shutil.copy2(src, plugin_dir / name)
     docs = plugin_dir / "docs"
     docs.mkdir(exist_ok=True)
-    for name in ("INSTALL.md", "COMPATIBILITY.md", "NXP.md"):
+    for name in ("INSTALL.md", "COMPATIBILITY.md", "NXP.md", "REGISTRY.md",
+                 "PREFIXES.md"):
         src = ROOT / "docs" / name
         if src.is_file():
             shutil.copy2(src, docs / name)
@@ -87,6 +89,17 @@ def stage_common(version: str, plugin_dir: Path) -> None:
         src = ROOT / "docs" / "evidence" / name
         if src.is_file():
             shutil.copy2(src, evidence / name)
+
+    # Plugin authors need the C headers; they do not need a compiler or SDK to
+    # consume the prebuilt runtime. Package both headers on both platforms so a
+    # Windows or Linux plugin can compile against the same installed contract.
+    for relative in ("include/nxp/nxp.h", "include/trinity/registry.h",
+                     "include/trinity/registry_client.h", "src/registry_client.cpp"):
+        src = ROOT / relative
+        if src.is_file():
+            dst = plugin_dir / relative
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
 
 
 def build_windows(version: str, dll: Path, out: Path) -> Path:
@@ -112,8 +125,6 @@ def build_linux(version: str, so: Path, out: Path) -> Path:
         stage_common(version, root)
         (root / "lib").mkdir(exist_ok=True)
         shutil.copy2(so, root / "lib" / "libTrinity.so")
-        (root / "include" / "nxp").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / "include" / "nxp" / "nxp.h", root / "include" / "nxp" / "nxp.h")
         with tarfile.open(archive, "w:gz") as tar:
             add_tar_tree(tar, root, "TrinityCore/")
     return archive

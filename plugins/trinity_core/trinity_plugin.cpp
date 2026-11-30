@@ -13,6 +13,8 @@
 #include <cstring>
 
 #include "nxp/nxp.h"
+#include "registry_internal.h"
+#include "trinity/registry.h"
 
 namespace {
 
@@ -25,13 +27,13 @@ const NxpFileApi* g_files = nullptr;
 int g_enabled = 1;
 int g_prefix_guard = 1;
 std::atomic<uint64_t> g_frames{0};
-char g_last_check[192] = "Registry not checked yet.";
+char g_last_check[192] = "Prefix check not run yet.";
 char g_host_prefix[64] = "trinity.";
 char g_host_label[64] = "Shared host";
 
 constexpr const char* kPluginId = "org.xion.trinity.core";
 constexpr const char* kPluginName = "Trinity Core";
-constexpr const char* kPluginVersion = "0.2.0";
+constexpr const char* kPluginVersion = "0.3.0";
 
 struct House {
     const char* id;
@@ -135,7 +137,7 @@ void save_settings() {
     g_settings->flush();
 }
 
-void check_registry() {
+void check_prefixes() {
     constexpr const char* samples[] = {
         "trinity.core.panel",
         "nxp.ui",
@@ -156,7 +158,7 @@ void check_registry() {
             logf_line(NXP_LOG_WARN, "prefix rejected: %s", sample);
         }
     }
-    std::snprintf(g_last_check, sizeof(g_last_check), "%d names accepted, %d rejected.", accepted, rejected);
+    std::snprintf(g_last_check, sizeof(g_last_check), "%d prefix names accepted, %d rejected.", accepted, rejected);
     log_line(NXP_LOG_INFO, g_last_check);
 }
 
@@ -167,6 +169,51 @@ void on_frame(void*) {
         std::snprintf(line, sizeof(line), "Trinity Core frame heartbeat: %llu",
                       static_cast<unsigned long long>(frames));
         log_line(NXP_LOG_DEBUG, line);
+    }
+}
+
+void draw_registry_panel(const NxpUiCanvas* ui) {
+    const trinity_registry::Snapshot snapshot = trinity_registry::snapshot();
+    const TrinityRegistryApi* api = static_cast<const TrinityRegistryApi*>(
+        trinity_get_interface(TRINITY_REGISTRY_INTERFACE, TRINITY_REGISTRY_VERSION));
+
+    char line[512];
+    std::snprintf(line, sizeof(line), "Generation %u   Interfaces %zu   Rejected %zu",
+                  static_cast<unsigned>(snapshot.generation), snapshot.entries.size(),
+                  snapshot.rejections.size());
+    ui->text(line);
+
+    if (snapshot.entries.empty()) {
+        ui->text_disabled("No third-party interfaces are registered.");
+    } else {
+        constexpr size_t kShown = 10;
+        const size_t count = snapshot.entries.size() < kShown ? snapshot.entries.size() : kShown;
+        for (size_t i = 0; i < count; ++i) {
+            const trinity_registry::EntryView& entry = snapshot.entries[i];
+            std::snprintf(line, sizeof(line), "%s / %s  v%u  active", entry.provider.c_str(),
+                          entry.name.c_str(), static_cast<unsigned>(entry.version));
+            ui->text(line);
+        }
+        if (snapshot.entries.size() > count) {
+            std::snprintf(line, sizeof(line), "... %zu more", snapshot.entries.size() - count);
+            ui->text_disabled(line);
+        }
+    }
+
+    ui->separator("Recent rejected registrations");
+    if (snapshot.rejections.empty()) {
+        ui->text_disabled("No rejected registration attempts in this process.");
+    } else {
+        constexpr size_t kShown = 6;
+        const size_t first = snapshot.rejections.size() > kShown ? snapshot.rejections.size() - kShown : 0;
+        for (size_t i = first; i < snapshot.rejections.size(); ++i) {
+            const trinity_registry::RejectionView& rejection = snapshot.rejections[i];
+            const char* reason = api ? api->result_text(rejection.code) : "registry unavailable";
+            std::snprintf(line, sizeof(line), "%s / %s  -  %s  (gen %u)",
+                          rejection.provider.c_str(), rejection.name.c_str(), reason,
+                          static_cast<unsigned>(rejection.generation));
+            ui->text_disabled(line);
+        }
     }
 }
 
@@ -198,6 +245,9 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
     ui->text_disabled("trinity.  portable shared services");
     ui->text_disabled("nxp.      versioned compatibility ABI");
 
+    ui->separator("Plugin interface registry");
+    draw_registry_panel(ui);
+
     ui->separator("Settings");
     int enabled = g_enabled;
     if (ui->checkbox("Enabled##trinity", &enabled)) {
@@ -205,7 +255,7 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
         save_settings();
         log_line(NXP_LOG_INFO, g_enabled ? "Trinity enabled" : "Trinity disabled");
     }
-    ui->tooltip("Enables the shared registry and future shared services. It does not alter game state yet.");
+    ui->tooltip("Enables Trinity's shared services. The registry ABI remains available while the module is loaded.");
 
     int guard = g_prefix_guard;
     if (ui->checkbox("Enforce host prefixes##trinity", &guard)) {
@@ -215,12 +265,12 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
     }
     ui->tooltip("Reject interface names that do not belong to a registered host or neutral namespace.");
 
-    if (ui->button("Check registry##trinity")) check_registry();
+    if (ui->button("Check prefixes##trinity")) check_prefixes();
     ui->same_line();
     if (ui->button("Reset##trinity")) {
         g_enabled = 1;
         g_prefix_guard = 1;
-        std::snprintf(g_last_check, sizeof(g_last_check), "Registry not checked yet.");
+        std::snprintf(g_last_check, sizeof(g_last_check), "Prefix check not run yet.");
         save_settings();
         log_line(NXP_LOG_INFO, "Trinity settings reset");
     }
@@ -231,16 +281,29 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
                   g_last_check, static_cast<unsigned long long>(g_frames.load(std::memory_order_relaxed)),
                   g_prefix_guard ? "on" : "off");
     ui->text(status);
-    ui->text_disabled(g_enabled ? "Shared services: enabled" : "Shared services: paused");
+    ui->text_disabled(g_enabled ? "Shared services: enabled" : "Shared services: paused (registry ABI remains loaded)");
     if (!g_ui) ui->text_disabled("This host has no panel interface.");
     if (!g_settings) ui->text_disabled("This host has no settings interface; changes are not persisted.");
     if (!g_frame) ui->text_disabled("This host has no frame interface; no per-frame work is running.");
     if (!g_files) ui->text_disabled("This host has no plugin-scoped file interface.");
 }
 
+int plugin_early(const NxpHostApi* host) {
+    if (!host || host->abi_version != NXP_ABI_VERSION || host->size < NXP_HOST_API_V1_SIZE) {
+        return NXP_ERR_HOST_ABI;
+    }
+    g_host = host;
+    // The registry exists as soon as the module is loaded. Binding here makes
+    // early provider registrations visible in the panel and host log; it does
+    // not require the game's first frame.
+    trinity_registry::bind_host(host);
+    return NXP_OK;
+}
+
 int plugin_init(const NxpHostApi* host) {
     if (!host || host->abi_version != NXP_ABI_VERSION || host->size < NXP_HOST_API_V1_SIZE) return NXP_ERR_HOST_ABI;
     g_host = host;
+    trinity_registry::bind_host(host);
 
     g_ui = static_cast<const NxpUiApi*>(nxp_get_interface(host, NXP_INTERFACE_UI, 1));
     if (g_ui && (g_ui->version < 1 || g_ui->size < NXP_UI_API_V1_SIZE || !g_ui->panel_add)) g_ui = nullptr;
@@ -262,7 +325,7 @@ int plugin_init(const NxpHostApi* host) {
     log_line(NXP_LOG_INFO, line);
     if (host->plugin_dir) logf_line(NXP_LOG_DEBUG, "plugin directory: %s", host->plugin_dir);
 
-    check_registry();
+    check_prefixes();
 
     if (g_ui) {
         if (!g_ui->panel_add("Trinity", &draw_panel, nullptr)) {
@@ -298,6 +361,7 @@ const NxpPluginDesc kDesc = {
     "The reference plugin for the Trinity cross-host framework: host discovery, a native panel, settings, a frame hook and the project prefix registry.",
     &plugin_init,
     &plugin_shutdown,
+    &plugin_early,
 };
 
 }  // namespace

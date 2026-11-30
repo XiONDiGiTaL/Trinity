@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(trinity VERSION 0.2.0 LANGUAGES C CXX)
+project(trinity VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,6 +12,7 @@ set(NXP_NXMOD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../EmblemWeave/engine/fefw-recom
 
 option(TRINITY_BUILD_TESTS "Build the standalone host harness" ON)
 option(TRINITY_BUILD_DEMO "Build the minimal hello-panel plugin" ON)
+option(TRINITY_BUILD_EXAMPLES "Build the separate registry provider and consumer modules" ON)
 
 set(TRINITY_HOST_INCLUDES
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -23,9 +24,11 @@ set(TRINITY_HOST_INCLUDES
 # the first host integration possible without changing a host ABI.
 add_library(trinity_core SHARED
     plugins/trinity_core/trinity_plugin.cpp
+    src/registry.cpp
+    src/registry_client.cpp
     hosts/compat/nxmod_adapter.cpp)
-target_include_directories(trinity_core PRIVATE ${TRINITY_HOST_INCLUDES})
-target_compile_definitions(trinity_core PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_include_directories(trinity_core PRIVATE ${TRINITY_HOST_INCLUDES} "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(trinity_core PRIVATE _CRT_SECURE_NO_WARNINGS TRINITY_REGISTRY_BUILD NXP_ENABLE_EARLY)
 set_target_properties(trinity_core PROPERTIES
     OUTPUT_NAME "Trinity")
 if(WIN32)
@@ -34,9 +37,36 @@ else()
     set_target_properties(trinity_core PROPERTIES PREFIX "lib")
 endif()
 
+if(TRINITY_BUILD_EXAMPLES)
+    add_library(registry_provider_example SHARED
+        examples/registry_provider/registry_provider.cpp
+        src/registry_client.cpp)
+    target_include_directories(registry_provider_example PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        ${TRINITY_HOST_INCLUDES})
+    target_compile_definitions(registry_provider_example PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(registry_provider_example PRIVATE ${CMAKE_DL_LIBS})
+    set_target_properties(registry_provider_example PROPERTIES
+        OUTPUT_NAME "TrinityRegistryProvider")
+
+    add_library(registry_consumer_example SHARED
+        examples/registry_consumer/registry_consumer.cpp
+        src/registry_client.cpp
+        hosts/compat/nxmod_adapter.cpp)
+    target_include_directories(registry_consumer_example PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        ${TRINITY_HOST_INCLUDES})
+    target_compile_definitions(registry_consumer_example PRIVATE _CRT_SECURE_NO_WARNINGS NXP_ENABLE_EARLY)
+    target_link_libraries(registry_consumer_example PRIVATE ${CMAKE_DL_LIBS})
+    set_target_properties(registry_consumer_example PROPERTIES
+        OUTPUT_NAME "TrinityRegistryConsumer")
+endif()
+
 if(TRINITY_BUILD_DEMO)
     add_library(nxp_demo SHARED
         examples/hello_panel/hello_panel.cpp
+        src/registry_client.cpp
         hosts/compat/nxmod_adapter.cpp)
     target_include_directories(nxp_demo PRIVATE ${TRINITY_HOST_INCLUDES})
     target_compile_definitions(nxp_demo PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -51,6 +81,31 @@ endif()
 
 if(TRINITY_BUILD_TESTS)
     enable_testing()
+    find_package(Threads REQUIRED)
+
+    add_executable(registry_test
+        tests/registry_test.cpp
+        src/registry.cpp)
+    target_include_directories(registry_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(registry_test PRIVATE Threads::Threads)
+    add_test(NAME registry_state_machine COMMAND registry_test)
+
+    if(TRINITY_BUILD_EXAMPLES)
+        add_executable(registry_module_test tests/registry_module_test.cpp)
+        target_include_directories(registry_module_test PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            ${TRINITY_HOST_INCLUDES})
+        target_compile_definitions(registry_module_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_link_libraries(registry_module_test PRIVATE ${CMAKE_DL_LIBS})
+        add_test(NAME registry_cross_module
+            COMMAND registry_module_test
+                "$<TARGET_FILE:trinity_core>"
+                "$<TARGET_FILE:registry_provider_example>"
+                "$<TARGET_FILE:registry_consumer_example>")
+    endif()
+
     add_executable(nxp_host_test tests/nxp_host_test.cpp)
     target_include_directories(nxp_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_compile_definitions(nxp_host_test PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -68,10 +123,12 @@ if(TRINITY_BUILD_TESTS)
     add_executable(nxmod_adapter_test
         tests/compat_adapter_test.cpp
         tests/compat_probe_plugin.cpp
+        src/registry_client.cpp
         hosts/compat/nxmod_adapter.cpp)
     target_include_directories(nxmod_adapter_test PRIVATE ${TRINITY_HOST_INCLUDES})
     target_compile_definitions(nxmod_adapter_test PRIVATE _CRT_SECURE_NO_WARNINGS)
     add_test(NAME nxmod_adapter_api3 COMMAND nxmod_adapter_test 3)
     add_test(NAME nxmod_adapter_api4 COMMAND nxmod_adapter_test 4)
     add_test(NAME nxmod_adapter_api5 COMMAND nxmod_adapter_test 5)
+    add_test(NAME nxmod_adapter_api6 COMMAND nxmod_adapter_test 6)
 endif()

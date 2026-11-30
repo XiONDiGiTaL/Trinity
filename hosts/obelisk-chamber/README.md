@@ -33,10 +33,10 @@ explicit and expose the list screen through its own host interface.
 ## Official release install
 
 ```powershell
-python tools/install_trinity.py --host-dir "X:\ObeliskChamber-0.3.2" --version 0.2.0
+python tools/install_trinity.py --host-dir "X:\ObeliskChamber-0.3.2" --version 0.3.0
 ```
 
-The helper verifies the official archive against `SHA256SUMS` and replaces only `<host>\mods\TrinityCore`. The packaged API 5 runtime loaded this payload and logged the panel registration; the slot was not probed member by member, and the panel was not drawn. See [../../docs/COMPATIBILITY.md](../../docs/COMPATIBILITY.md).
+The helper verifies the official archive against `SHA256SUMS` and replaces only `<host>\mods\TrinityCore`. The packaged API 5 runtime loaded the 0.2.0 payload and logged the panel registration; the slot was not probed member by member, and the panel was not drawn. The 0.3.0 registry build is native-harness tested, not yet loaded by this host. See [../../docs/COMPATIBILITY.md](../../docs/COMPATIBILITY.md).
 
 For a bundled host release, stage the verified payload with `--bundle vendor/trinity`, copy `TrinityCore` into the host's `mods` folder, and compare `plugin.json` on first run. Keep the version and checksum pinned. See [docs/INSTALL.md](../../docs/INSTALL.md).
 

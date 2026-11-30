@@ -31,6 +31,7 @@
 
 #include "nxp/nxp.h"
 #include "nxrt/mod_api.h"
+#include "trinity/registry_client.h"
 
 namespace {
 
@@ -291,7 +292,20 @@ NxpFileApi g_files_api{};
 NxpFrameApi g_frame_api{};
 
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
-    if (!name || version > 1) return nullptr;
+    if (!name) return nullptr;
+    if (std::strcmp(name, TRINITY_REGISTRY_INTERFACE) == 0) {
+        if (version > TRINITY_REGISTRY_VERSION) return nullptr;
+        // Prefer a native NxModApi v6 provider when the host has one; otherwise
+        // resolve the already-loaded Trinity module. Never create a registry
+        // in the plugin itself.
+        if (g_api && g_api->version >= 6 &&
+            g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface) &&
+            g_api->get_interface) {
+            if (const void* native = g_api->get_interface(g_api, name, version)) return native;
+        }
+        return trinity_client_registry(version);
+    }
+    if (version > 1) return nullptr;
     if (std::strcmp(name, NXP_INTERFACE_UI) == 0) return g_ui_available ? &g_ui : nullptr;
     if (std::strcmp(name, NXP_INTERFACE_SETTINGS) == 0) return g_settings_available ? &g_settings_api : nullptr;
     if (std::strcmp(name, NXP_INTERFACE_FILES) == 0) return g_files_available ? &g_files_api : nullptr;
@@ -321,6 +335,7 @@ void build_host(NxpHostApi* host) {
     host->host_version = g_host_version.c_str();
     host->plugin_dir = g_plugin_dir.c_str();
     host->capabilities = NXP_CAP_HOST_INFO | NXP_CAP_LOG;
+    if (trinity_client_available()) host->capabilities |= NXP_CAP_REGISTRY;
     if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS;
     if (g_settings_available) host->capabilities |= NXP_CAP_SETTINGS;
     if (g_files_available) host->capabilities |= NXP_CAP_FILES;
@@ -365,6 +380,38 @@ extern "C" const NxpPluginDesc* nxp_get_plugin(uint32_t host_abi_version);
 #else
 #define NXMOD_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
+
+#if defined(NXP_ENABLE_EARLY)
+// Opt-in: a plugin that already exports nxmod_early must not link this to avoid
+// a duplicate symbol. Define NXP_ENABLE_EARLY when building a plugin whose
+// NxpPluginDesc carries the appended `early` callback.
+NXMOD_EXPORT int nxmod_early(const NxModApi* api, const char* mod_dir) {
+    if (!api || !mod_dir || !*mod_dir) return 1;
+
+    g_api = api;
+    g_plugin_dir = mod_dir;
+    detect_host();
+
+    const NxpPluginDesc* desc = nxp_get_plugin(NXP_ABI_VERSION);
+    if (!desc || desc->abi_version != NXP_ABI_VERSION || desc->size < NXP_PLUGIN_DESC_V1_SIZE || !desc->init) {
+        host_log(nullptr, NXP_LOG_ERROR, "plugin does not export a compatible nxp_get_plugin descriptor");
+        return 1;
+    }
+    g_desc = desc;
+    build_host(&g_host);
+
+    // The original NXP descriptor ends at shutdown. Only newer descriptors
+    // carry the appended early callback; never read past an older size.
+    if (desc->size >= NXP_PLUGIN_DESC_V1_EARLY_SIZE && desc->early) {
+        const int rc = desc->early(&g_host);
+        if (rc != NXP_OK) {
+            host_log(nullptr, NXP_LOG_WARN, "plugin declined during nxmod_early");
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif  // NXP_ENABLE_EARLY
 
 NXMOD_EXPORT int nxmod_init(const NxModApi* api, const char* mod_dir) {
     if (!api || !mod_dir || !*mod_dir) return 1;

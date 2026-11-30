@@ -4,6 +4,7 @@
 
 #include "nxp/nxp.h"
 #include "nxrt/mod_api.h"
+#include "trinity/registry.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -51,6 +52,15 @@ int fake_write(const char* path, const void* data, uint64_t size) {
     return 1;
 }
 
+int g_native_registry = 0;
+
+const void* fake_get_interface(const NxModApi*, const char* name, uint32_t version) {
+    if (name && std::strcmp(name, TRINITY_REGISTRY_INTERFACE) == 0 && version <= 1) {
+        return &g_native_registry;
+    }
+    return nullptr;
+}
+
 void fake_on_frame(NxModFrameFn fn, void* user) {
     g_frame_fn = fn;
     g_frame_user = user;
@@ -90,6 +100,7 @@ bool run_version(uint32_t version) {
         api.add_panel = &fake_add_panel;
         api.panel_visible = &fake_panel_visible;
     }
+    if (version >= 6) api.get_interface = &fake_get_interface;
 
     constexpr const char* kModDir = "C:/trinity-test/probe";
     if (!check(nxmod_init(&api, kModDir) == 0, "nxmod_init should succeed")) return false;
@@ -97,6 +108,13 @@ bool run_version(uint32_t version) {
 
     const NxpHostApi* host = probe_host();
     if (!check(host && host->abi_version == NXP_ABI_VERSION, "NXP ABI version")) return false;
+    if (version >= 6) {
+        if (!check(host->get_interface(host, TRINITY_REGISTRY_INTERFACE, 1) == &g_native_registry,
+                   "a native v6 registry is forwarded")) return false;
+    } else if (!check(host->get_interface(host, TRINITY_REGISTRY_INTERFACE, 1) == nullptr,
+                      "the optional registry is absent without Trinity, not faked")) {
+        return false;
+    }
     if (!check(host->host_version == std::string("nxmod-api-") + std::to_string(version), "host version should name the NXMod API")) return false;
     if (!check(probe_settings() != nullptr, "settings interface should exist on API 3 and later")) return false;
     if (!check(probe_files() != nullptr, "files interface should exist on API 3 and later")) return false;
@@ -146,7 +164,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const uint32_t version = static_cast<uint32_t>(std::atoi(argv[1]));
-    if (version < 3 || version > 5) return 2;
+    if (version < 3 || version > 6) return 2;
     if (!run_version(version)) return 1;
     std::printf("PASS: NXMod API %u adapter mapping\n", version);
     return 0;

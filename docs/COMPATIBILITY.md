@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Status: 25 November 2026. The public claims in the README and the launcher catalog must match this file.
+Status: 30 November 2026. The public claims in the README and the launcher catalog must match this file.
 
 ## 1. Evidence levels
 
@@ -90,15 +90,47 @@ It links only the standard C++/system libraries. This is not a Linux game host
 result and does not prove a Linux launcher. Steam Deck and Proton were not
 tested.
 
+## 2c. Registry verification
+
+The registry was built on Windows x64 and Linux x64 from the same source. Both
+platforms run these CTest cases: the registry state machine, the separate-module
+registry harness, the NXP host harness, the demo host harness, and compatibility
+adapter mappings for API 3, 4, 5 and 6. The state-machine test covers nulls,
+invalid and reserved names, idempotent and conflicting registration, minimum
+versions, unauthorized withdrawal, generation changes, enumeration capacities
+and strides, pointer stability and concurrent registration/lookup/withdrawal.
+
+The cross-module harness loads `Trinity.dll` / `libTrinity.so`, a legacy
+provider module and an NXP consumer module as three separate native modules. It
+proves:
+
+- a provider and consumer loaded before Trinity return `NULL` without crashing;
+- both retry after Trinity loads;
+- the provider registers from `nxmod_init` through the exported discovery path;
+- the provider registers from `nxmod_early` when Trinity is already loaded;
+- the NXP consumer reaches the same registry through `host->get_interface`;
+- the consumer validates the provider's table size, version and contents;
+- a conflicting registration and a reserved namespace are rejected;
+- withdrawal removes discoverability and the consumer degrades;
+- loading the same Trinity path twice does not create a second module or table.
+
+This is compilation, native module loading and runtime lookup through the actual
+export. It is **not** a game-runtime test, not a visual panel test, and not a
+claim that a provider installed before `TrinityCore` can publish from
+`nxmod_early`. The observed loader order and that limitation are documented in
+[`REGISTRY.md`](REGISTRY.md) section 9. The 0.3.0 registry package has not been
+loaded by a game runtime; the 0.2.0 host evidence above is unchanged.
+
 ## 3. What the compatibility adapter exposes
 
 The adapter is linked into a plugin and implements `nxmod_init`. It builds an `NxpHostApi` from the `NxModApi` the host passes.
 
-| Host API | `nxp.ui` | `nxp.settings` | `nxp.files` | `nxp.frame` |
-| --- | --- | --- | --- | --- |
-| fefw-recomp API 3 | No | Yes | Yes | Yes |
-| EmblemWeave API 4 | Yes | Yes | Yes | Yes |
-| ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes |
+| Host API | `nxp.ui` | `nxp.settings` | `nxp.files` | `nxp.frame` | `trinity.registry` |
+| --- | --- | --- | --- | --- | --- |
+| fefw-recomp API 3 | No | Yes | Yes | Yes | Forwarded when Trinity is loaded |
+| EmblemWeave API 4 | Yes | Yes | Yes | Yes | Forwarded when Trinity is loaded |
+| ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes | Forwarded when Trinity is loaded |
+| NxModApi API 6 | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery |
 
 The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4 or v5 host gets a panel if the table has `add_panel` and `panel_visible`.
 
@@ -145,8 +177,11 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | --- | --- | --- |
 | NXP header compiles | C | Build output |
 | Demo and Trinity Core can be built | C | `tools/build-windows.ps1`, 25 November 2026 |
-| Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 5/5 passed on Windows and Linux |
-| Compatibility adapter maps simulated API 3, 4 and 5 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5` passed |
+| Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 8/8 passed on Windows and Linux, 30 November 2026 |
+| Registry state machine covers validation, conflicts, enumeration, lifetime and concurrency | C, R | `registry_state_machine` passed on Windows and Linux |
+| Separate provider and consumer modules use the same registry through the exported path | C, L, R | `registry_cross_module` passed on Windows and Linux; provider and consumer are separate DLLs/shared objects |
+| NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
+| Compatibility adapter maps simulated API 3, 4, 5 and 6 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5`, `api6` passed |
 | Adapter settings and file callbacks round-trip through fake host | C, R | `nxmod_adapter_test` |
 | Compatibility adapter links against `NxModApi` v4 | C | Build output |
 | EmblemWeave development build loads `nxmod_init` | L | Runtime log in `docs/evidence/` |
@@ -171,7 +206,7 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | `X:\EmblemWeave` runtime loads a launcher-staged root DLL | L | `x-emblemweave-dropin-runtime.log` |
 | Launcher change is merged into either host repository | N | Local checkouts only |
 | Native EmblemWeave page | V | `emblemweave-trinity.png`, EmblemWeave 0.1.43 |
-| Linux `.so` builds, exports both entry points and loads | C, L, R | ELF/readelf/nm output; CTest 5/5; native harness PASS |
+| Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 8/8; native harness and separate-module PASS |
 | Steam Deck or Proton compatibility | N | Not tested |
 | Gameplay changes | N | No gameplay interface |
 

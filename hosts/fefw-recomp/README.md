@@ -58,9 +58,9 @@ steps still require an API 4+ runtime; API 3 cannot show an NXP panel.
 Use the checked downloader from the Trinity checkout or a release copy:
 
 ```powershell
-python tools/install_trinity.py --host-dir "X:\fefw-recomp-0.2.13" --version 0.2.0
+python tools/install_trinity.py --host-dir "X:\fefw-recomp-0.2.13" --version 0.3.0
 ```
 
-The helper downloads the official archive and `SHA256SUMS`, verifies the hash before extraction, and replaces only `<host>\mods\TrinityCore`. On this host's API 3 table the plugin runs headless: settings, files and frame work, but no panel.
+The helper downloads the official archive and `SHA256SUMS`, verifies the hash before extraction, and replaces only `<host>\mods\TrinityCore`. On this host's API 3 table the plugin runs headless: settings, files and frame work, but no panel. The recorded load result is 0.2.0; the 0.3.0 registry build has only native-harness evidence so far.
 
 For a host release that must work offline, vendor a verified payload with `--bundle vendor/trinity`, then copy `TrinityCore` into the release's `mods` folder and compare `plugin.json` on first run. Pin the version and checksum; do not download a floating `latest` at startup. See [docs/INSTALL.md](../../docs/INSTALL.md).

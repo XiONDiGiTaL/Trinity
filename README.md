@@ -26,11 +26,12 @@ Trinity is not a replacement launcher, a mod manager or a fork of any host proje
 | Existing mod compatibility | A compatibility adapter maps the `NxModApi` 3, 4 and 5 tables that the three runtimes already expose. Existing `nxmod_init` mods keep loading; no host API version has to change. |
 | Host-owned interface | The plugin supplies content; the host draws it with its own fonts, spacing, colours, input model and controller navigation. Each launcher remains visually itself. |
 | Shared services | Persisted per-plugin settings, plugin-scoped files and an optional per-frame callback, with capability checks so a plugin degrades cleanly when a host lacks an interface. |
-| Collision-free names | A prefix registry reserves `trinity.`, `nxp.` and each host's namespace, and rejects unknown or doubled prefixes at load time. |
+| Plugin-to-plugin registry | `trinity.registry` lets independent code mods publish and consume versioned, provider-owned tables without linking to one another. The service is optional, process-wide and available through both NXP and legacy NxModApi discovery. |
+| Collision-free names | A prefix registry reserves `trinity.`, `nxp.` and each host's namespace. The runtime registry additionally allows a canonical third-party `<owner>.<project>` provider to claim its own names, while host and reserved prefixes stay protected. |
 | Prebuilt releases | Windows x64 `Trinity.dll` and Linux x64 `libTrinity.so`, published with `SHA256SUMS` and a dependency-free installer. Launcher developers do not need to build Trinity to consume it. |
 | Evidence-based support | The compatibility matrix records the exact level reached for each host: compiled, loaded, observed, visually inspected or gameplay-tested. |
 
-The compatibility adapter is the bridge that makes current hosts work without a runtime rewrite. A native host adapter can expose the same NXP contract directly later. See [docs/NXP.md](docs/NXP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The compatibility adapter is the bridge that makes current hosts work without a runtime rewrite. A native host adapter can expose the same NXP contract directly later. See [docs/NXP.md](docs/NXP.md), [docs/REGISTRY.md](docs/REGISTRY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Supported launcher projects
 
@@ -59,31 +60,38 @@ These show the launcher surface, not the in-game Trinity panel. Runtime loading 
 | EmblemWeave (development runtime, API 4) | Windows x64 DLL loaded and initialized alongside two published code mods; demo panel rendered under F1 > Advanced > Mods; Trinity panel registration and prefix checks logged; settings persisted through the adapter. | A windowed capture of the Trinity 0.2.0 panel; any save, turn or gameplay action. |
 | fefw-recomp 0.2.13 (API 3) | Windows x64 DLL loaded and initialized headless with the same two published mods; first frame reached; settings files created. | A panel (API 3 has no `add_panel` slot); any save, turn or gameplay action. |
 | ObeliskChamber 0.3.2 (API 5) | Windows x64 DLL loaded and initialized headless with the same two published mods; panel registered; first frame reached. | Drawing or interacting with the panel; any save, turn or gameplay action. |
-| Linux x64 | `libTrinity.so` builds as ELF64 x86-64, exports both entry points and passes the native `dlopen` host harness. | Any Linux game launcher or game runtime; Steam Deck and Proton are untested. |
+| Linux x64 | `libTrinity.so` builds as ELF64 x86-64, exports the NXP, legacy-adapter and registry entry points, and passes the native `dlopen` host and separate-module harnesses. | Any Linux game launcher or game runtime; Steam Deck and Proton are untested. |
 
 Both installed EmblemWeave 0.1.43 runtimes (`E:\EmblemWeave` and
 `X:\EmblemWeave`) loaded the launcher-staged 0.2.0 payload on API 4. The X runtime
 needed a generated INI and had an empty shader cache, so that run proves loading
 and initialization, not rendering or gameplay.
 
+The 0.3.0 package adds `trinity.registry`. It was built and exercised by the
+separate-module harness on Windows and Linux; it has not yet been loaded by a
+game runtime. The registry panel section has not been visually inspected. Do
+not read the 0.2.0 host results as a 0.3.0 game-runtime result.
+
+The registry is compiled and exercised on Windows x64 and Linux x64 by a separate provider/consumer module harness. That proves native module discovery and lookup, not a game-runtime provider/consumer session; no host launcher or game runtime in this workspace was used for that sequence. See [docs/REGISTRY.md](docs/REGISTRY.md) and the registry rows in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
 Compilation is not loading. Loading is not rendering. Rendering is not gameplay. The full evidence ledger is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Installation and downloads
 
-The current release is [Trinity 0.2.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.2.0).
+The current release is [Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0).
 
 | Platform | Release asset | Payload |
 | --- | --- | --- |
-| Windows x64 | `Trinity-v0.2.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` |
-| Linux x64 | `Trinity-v0.2.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` and `include/nxp/nxp.h` |
+| Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` plus the NXP and registry headers |
+| Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` plus the NXP and registry headers |
 
 `SHA256SUMS` and `release.json` sit beside the archives. Verify the archive before extracting; the installer does this automatically. End users do not need Visual Studio, CMake, a compiler, an SDK or any other development tool to install Trinity.
 
 For fefw-recomp and ObeliskChamber, the dependency-free installer writes only `<host>/mods/TrinityCore`:
 
 ```powershell
-python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.2.0
-python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.2.0
+python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.3.0
+python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.3.0
 ```
 
 Launcher builds with drop-in discovery also accept a payload beside their own executable or under `plugins/`. For example, either `E:\EmblemWeave\Trinity.dll` or `E:\EmblemWeave\plugins\Trinity.dll` is staged into `data/play/mods`; the same root/`plugins` layouts work for fefw-recomp and ObeliskChamber. The launcher stages the DLL and the game runtime loads it, so no loader change is needed. The prepared module and host patches are in [integrations/launcher-plugins](integrations/launcher-plugins/README.md).
@@ -139,9 +147,11 @@ The practical guide, including version checks, update handling, error messages a
 | [Compatibility matrix](docs/COMPATIBILITY.md) | Exact host and platform status with evidence levels. |
 | [Architecture](docs/ARCHITECTURE.md) | Layers, lifecycle, threading and the launcher/runtime split. |
 | [NXP ABI guide](docs/NXP.md) | The public plugin contract, interfaces and rules for native adapters. |
-| [Prefix specification](docs/PREFIXES.md) | The shared namespace registry and its relationship to fefw-recomp issue #165. |
+| [Plugin interface registry](docs/REGISTRY.md) | `trinity.registry`: publishing, lookup, early initialization, pointer lifetime, discovery, panel diagnostics and complete C examples. |
+| [Prefix specification](docs/PREFIXES.md) | The shared namespace registry, third-party provider policy and its relationship to fefw-recomp issue #165. |
 | [Building and testing](docs/BUILDING.md) | Contributor build and test instructions for Windows and Linux. |
-| [Release 0.2.0 notes](docs/RELEASE-0.2.0.md) | What changed in the current release. |
+| [Release 0.3.0 notes](docs/RELEASE-0.3.0.md) | What changed in the current release. |
+| [Release 0.2.0 notes](docs/RELEASE-0.2.0.md) | Previous release, retained for history. |
 | [Test evidence](docs/evidence/README.md) | Runtime logs, launcher captures and their limits. |
 | [Licensing and provenance](docs/THIRD_PARTY.md) | License scope and third-party attribution. |
 | [Development inventory](docs/INVENTORY.md) | What existed before Trinity and what was migrated. |

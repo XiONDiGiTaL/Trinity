@@ -2,7 +2,7 @@
 
 These instructions are for contributors to Trinity and for host developers who want to build the plugin from source. Launchers and end users should consume the prebuilt [release artifacts](INSTALL.md) instead.
 
-The public ABI is [include/nxp/nxp.h](../include/nxp/nxp.h). A native host needs only that header; the compatibility adapter additionally compiles against public host headers from an EmblemWeave checkout.
+The public ABIs are [include/nxp/nxp.h](../include/nxp/nxp.h) and the optional [include/trinity/registry.h](../include/trinity/registry.h). A native host needs only those headers; the compatibility adapter additionally compiles against public host headers from an EmblemWeave checkout. [`docs/REGISTRY.md`](REGISTRY.md) is the registry guide.
 
 ## Windows x64
 
@@ -24,8 +24,12 @@ The script imports the Visual Studio developer shell, configures a Release build
 ```text
 Trinity/build/Trinity.dll
 Trinity/build/NxpDemo.dll
+Trinity/build/TrinityRegistryProvider.dll
+Trinity/build/TrinityRegistryConsumer.dll
 Trinity/build/nxp_host_test.exe
 Trinity/build/nxmod_adapter_test.exe
+Trinity/build/registry_test.exe
+Trinity/build/registry_module_test.exe
 ```
 
 The compatibility adapter compiles against `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` from an EmblemWeave checkout. Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` when the checkout is elsewhere. `tools/build-windows.ps1` assumes the default sibling layout.
@@ -47,8 +51,12 @@ Outputs:
 ```text
 build-linux/libTrinity.so
 build-linux/libNxpDemo.so
+build-linux/libTrinityRegistryProvider.so
+build-linux/libTrinityRegistryConsumer.so
 build-linux/nxp_host_test
 build-linux/nxmod_adapter_test
+build-linux/registry_test
+build-linux/registry_module_test
 ```
 
 The Linux output is an ELF64 x86-64 shared object. `readelf -h`, `nm -D` and `ldd` are part of the verification; a renamed Windows DLL is not a Linux build. No Linux game launcher or game runtime exists in this workspace, so the Linux claim stops at native loading.
@@ -64,7 +72,9 @@ python -m unittest discover -s Trinity/tests -p "test_*.py"
 
 The source tree has `plugin.json` but not the built DLLs beside it, so the validator runs with `--allow-missing-entry` for the metadata check. Run it without that flag against an extracted release to verify the entry files are present.
 
-The C++ host harness loads the plugin, supplies an NXP host with all four interfaces, checks discovery and panel registration, exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. Three more CTest cases run the compatibility adapter against simulated `NxModApi` 3, 4 and 5 tables. The same five tests pass on Windows and Linux.
+The C++ host harness loads the plugin, supplies an NXP host with all four interfaces, checks discovery and panel registration (including the registry section), exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. The `registry_state_machine` test covers the registry API directly. The `registry_cross_module` test loads `Trinity`, a separate provider module and a separate consumer module, then exercises missing-Trinity retry, early registration, lookup, size/version validation, rejection and withdrawal. Four compatibility-adapter cases run against simulated `NxModApi` 3, 4, 5 and 6 tables; the v6 case checks native registry forwarding. The same eight CTest cases pass on Windows and Linux.
+
+The registry compatibility adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`; Trinity Core and the consumer example define it. This avoids colliding with a plugin that already exports its own `nxmod_early`.
 
 ## Bounded fefw runs
 

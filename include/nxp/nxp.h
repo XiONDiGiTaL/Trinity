@@ -60,6 +60,9 @@ extern "C" {
 #define NXP_CAP_SETTINGS (1u << 4)
 #define NXP_CAP_FILES (1u << 5)
 #define NXP_CAP_FRAME (1u << 6)
+/* Appended: the compatibility adapter found the loaded Trinity registry.
+ * get_interface remains authoritative; the registry is optional. */
+#define NXP_CAP_REGISTRY (1u << 7)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -191,6 +194,14 @@ typedef struct NxpFrameApi {
 
 /* ---- plugin descriptor -------------------------------------------------- */
 
+/* Optional early callback, appended to NxpPluginDesc without changing
+ * NXP_ABI_VERSION. The host has loaded the module but has not set up the game's
+ * file system or reached its first frame. Only log, settings, files and
+ * get_interface should be used. Return NXP_OK to continue; nonzero declines the
+ * plugin. A host that only knows the original descriptor layout must not read
+ * this member; check desc->size >= NXP_PLUGIN_DESC_V1_EARLY_SIZE first. */
+typedef int (*NxpEarlyFn)(const NxpHostApi* host);
+
 /* Metadata is static and remains valid for the lifetime of the loaded module.
  * id should be a reverse-DNS style stable identifier. version is the plugin's
  * own semantic version; it is not the ABI version. */
@@ -203,11 +214,16 @@ typedef struct NxpPluginDesc {
     const char* description;
     int (*init)(const NxpHostApi* host);
     void (*shutdown)(void);
+    /* Appended after the original v1 descriptor. May be NULL. */
+    NxpEarlyFn early;
 } NxpPluginDesc;
 
 typedef const NxpPluginDesc* (*NxpGetPluginFn)(uint32_t host_abi_version);
 
+/* The original v1 descriptor, still accepted from older plugins. */
 #define NXP_PLUGIN_DESC_V1_SIZE (offsetof(NxpPluginDesc, shutdown) + sizeof(void (*)(void)))
+/* The appended layout; only read `early` when desc->size reaches this. */
+#define NXP_PLUGIN_DESC_V1_EARLY_SIZE (offsetof(NxpPluginDesc, early) + sizeof(NxpEarlyFn))
 
 #if defined(_WIN32)
 #  ifdef __cplusplus

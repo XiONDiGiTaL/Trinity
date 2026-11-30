@@ -7,9 +7,11 @@
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Exact host and platform matrix with evidence levels |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, lifecycle, ABI rules, threading, UI, security and cross-platform plan |
 | [NXP.md](NXP.md) | Public ABI guide, build, install and native adapter rules |
-| [PREFIXES.md](PREFIXES.md) | Project prefix registry and issue #165 relationship |
+| [REGISTRY.md](REGISTRY.md) | `trinity.registry` ABI, namespace policy, lifetime, early order, discovery, diagnostics and C examples |
+| [PREFIXES.md](PREFIXES.md) | Project prefix registry, third-party provider policy and issue #165 relationship |
 | [BUILDING.md](BUILDING.md) | Contributor build and test instructions for Windows and Linux |
-| [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | Current release notes |
+| [RELEASE-0.3.0.md](RELEASE-0.3.0.md) | Current release notes |
+| [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | Previous release notes |
 | [INVENTORY.md](INVENTORY.md) | What existed before Trinity, what moved, what did not |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Licensing and provenance |
 | [ASSESSMENT.md](ASSESSMENT.md) | Phase 0 technical assessment, retained as a historical record |

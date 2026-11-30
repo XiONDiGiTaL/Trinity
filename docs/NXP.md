@@ -4,6 +4,8 @@ NXP is the versioned C ABI at the center of Trinity. It lets one plugin source t
 
 NXP v1 is deliberately small. It covers host discovery, logging, a native panel, settings, plugin-scoped files and a frame callback. It does not expose game memory or gameplay hooks. Those remain host capabilities and a future optional interface.
 
+The separate [`trinity.registry`](REGISTRY.md) service is the optional plugin-to-plugin interface registry. It is not another NXP host interface; plugins reach it through `host->get_interface(host, "trinity.registry", 1)` or the exported `trinity_get_interface` function.
+
 ## 1. Entry point
 
 A plugin exports one function:
@@ -21,6 +23,8 @@ The host calls it once during load, then checks:
 
 Only then does the host call `desc->init(host)`.
 
+If the module also exports `nxmod_early`, the legacy loader calls it immediately after load, before the first frame. The compatibility adapter can call the appended descriptor `early` callback from that path; see section 10.
+
 A host that supports orderly shutdown calls `desc->shutdown()` once. A plugin must also tolerate process exit without shutdown. The current loader never unmaps a plugin DLL.
 
 ## 2. Descriptor
@@ -35,10 +39,16 @@ typedef struct NxpPluginDesc {
     const char* description;
     int (*init)(const NxpHostApi* host);
     void (*shutdown)(void);
+    /* Appended after the original v1 descriptor. May be NULL. */
+    int (*early)(const NxpHostApi* host);
 } NxpPluginDesc;
 ```
 
 The strings are static and remain valid for the module's lifetime. `id` is a stable identifier such as `org.xion.trinity.core`, not a display name.
+
+`NXP_PLUGIN_DESC_V1_SIZE` remains the original layout ending at `shutdown`. `NXP_PLUGIN_DESC_V1_EARLY_SIZE` includes the appended `early` member. A host must accept both sizes and must check `size >= NXP_PLUGIN_DESC_V1_EARLY_SIZE` before reading `early`. The original ABI version is unchanged; this is an append-only descriptor extension.
+
+`early` runs after the module is loaded but before the game's file system and first frame. It may use logging, settings, files and `get_interface`; it should not add a panel or mutate game state. Returning nonzero declines the plugin, just as a nonzero `init` does.
 
 ## 3. Host table
 
@@ -86,6 +96,9 @@ Version 1 interfaces:
 | `nxp.settings` | `NxpSettingsApi` | `get_int`, `set_int`, `get_string`, `set_string`, `flush` |
 | `nxp.files` | `NxpFileApi` | `read_file`, `write_file` |
 | `nxp.frame` | `NxpFrameApi` | `on_frame` |
+| `trinity.registry` | `TrinityRegistryApi` | `provide`, `lookup`, `withdraw`, `list`, `generation`, `result_text`, `check_name`, `withdraw_provider` |
+
+`trinity.registry` has its own public header, [`include/trinity/registry.h`](../include/trinity/registry.h), and its own guide, [`docs/REGISTRY.md`](REGISTRY.md). It is optional. The table begins with `size` and `version`; check both before use. `host->get_interface` returns `NULL` when Trinity is not loaded, when the caller asks for a newer major version, or when the adapter cannot resolve the module.
 
 The UI canvas is `NxpUiCanvas`. It has 14 functions:
 
@@ -108,6 +121,9 @@ The host owns the canvas for the duration of the callback. The plugin must close
 | `NXP_CAP_SETTINGS` | Settings are available |
 | `NXP_CAP_FILES` | Plugin-scoped files are available |
 | `NXP_CAP_FRAME` | A frame callback is available |
+| `NXP_CAP_REGISTRY` | The loaded Trinity module exposes a compatible registry |
+
+`NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
 
 A bit may be broader than a particular table version. Always check the table size and the function pointer you need.
 
@@ -121,6 +137,7 @@ A bit may be broader than a particular table version. Always check the table siz
 | `nxp.frame` callback | Game main thread once per presented frame |
 | `nxp.settings` | Any thread; the adapter serializes access |
 | `nxp.files` | Any thread; host-defined synchronization |
+| `trinity.registry` | Any thread; internally locked, no provider callbacks |
 
 A panel callback must not block or mutate game state. Queue that work for `nxp.frame`. The panel thread may read and write plugin-local state.
 
@@ -133,6 +150,7 @@ A panel callback must not block or mutate game state. Queue that work for `nxp.f
 - The plugin does not retain a temporary host string after the call.
 - The host owns the UI canvas and host table for the documented lifetime.
 - The compatibility adapter keeps the host table in static storage for the process lifetime. This fixes a real bug where a stack-local table left the panel with garbage host strings.
+- A registry table is provider-owned, immutable after publication and process-lifetime. The registry never copies, interprets or frees it. See the registry guide for the withdrawal rules.
 
 ## 8. Settings
 
@@ -168,18 +186,22 @@ It:
 2. builds `NxpHostApi` from `NxModApi`;
 3. exposes only the interfaces the host actually has;
 4. exports `nxp_get_plugin` from the plugin source;
-5. keeps a static host table for the process lifetime.
+5. keeps a static host table for the process lifetime;
+6. forwards `trinity.registry` to a native `NxModApi` v6 `get_interface` when present, otherwise to the already-loaded Trinity module.
 
-On `NxModApi` v3 it exposes settings, files and frame, but no UI. On v4 and v5 it exposes `nxp.ui` through `add_panel` and `panel_visible`.
+On `NxModApi` v3 it exposes settings, files and frame, but no UI. On v4 and v5 it exposes `nxp.ui` through `add_panel` and `panel_visible`. Version 6 hosts get the registry forwarding path when their table has `get_interface`.
+
+The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it when building a plugin whose descriptor carries the appended `early` callback. This avoids a duplicate `nxmod_early` symbol in a plugin that already exports its own. Trinity Core and the registry consumer example define it; older plugins do not need to.
 
 The adapter does not unload. It installs an `atexit` shutdown hook.
 
 `tests/compat_adapter_test.cpp` links the adapter and a probe plugin into one
-executable and runs it with simulated API 3, 4 and 5 tables. It checks that v3
-exposes settings, files and frame but no UI; that v4 and v5 expose the panel;
-that settings and files round-trip through the host callbacks; and that panel
-and frame callbacks cross the trampolines. These are mapping tests, not a game
-runtime test.
+executable and runs it with simulated API 3, 4, 5 and 6 tables. It checks that
+v3 exposes settings, files and frame but no UI; that v4 and v5 expose the
+panel; that v6 forwards a native registry table; that settings and files
+round-trip through the host callbacks; that panel and frame callbacks cross
+the trampolines; and that the registry is absent, not faked, without Trinity.
+These are mapping tests, not a game runtime test.
 
 The path-derived host id is a known limitation. A native adapter must pass the true identity. A future adapter could accept an injected host id or probe a host-provided interface.
 
@@ -191,7 +213,8 @@ The path-derived host id is a known limitation. A native adapter must pass the t
 - a native Trinity panel;
 - two persisted settings;
 - a frame heartbeat;
-- the prefix registry check.
+- the prefix catalog check;
+- a plugin interface registry section showing generation, provider/name/version records and recent rejected registrations.
 
 The panel is registered as **Trinity** under the host's Mods surface. On EmblemWeave it appears in F1 > Advanced > Mods.
 
@@ -217,10 +240,14 @@ Outputs:
 ```text
 Trinity/build/Trinity.dll
 Trinity/build/NxpDemo.dll
+Trinity/build/TrinityRegistryProvider.dll
+Trinity/build/TrinityRegistryConsumer.dll
 Trinity/build/nxp_host_test.exe
+Trinity/build/registry_test.exe
+Trinity/build/registry_module_test.exe
 ```
 
-On Linux the equivalent outputs are `build-linux/libTrinity.so`, `build-linux/libNxpDemo.so` and `build-linux/nxp_host_test`; the same five CTest cases pass.
+On Linux the equivalent outputs are `build-linux/libTrinity.so`, `build-linux/libNxpDemo.so`, `build-linux/libTrinityRegistryProvider.so`, `build-linux/libTrinityRegistryConsumer.so`, `build-linux/nxp_host_test`, `build-linux/registry_test` and `build-linux/registry_module_test`; the same eight CTest cases pass on both platforms.
 
 ## 13. Installing for an EmblemWeave runtime test
 
@@ -237,7 +264,7 @@ The installed EmblemWeave play executable from 15 November 2026 lacks `nxmod_ini
 
 - Gameplay hooks, guest memory, `call_guest`, file edits;
 - composite UI such as tabs, tables, selects, text inputs and dialogs;
-- structured diagnostics;
+- registry diagnostics through the public ABI (the panel uses an internal snapshot);
 - dependency resolution or load ordering;
 - in-process reload or unload;
 - exception containment by the host;
@@ -260,4 +287,5 @@ These are roadmap items. A plugin that needs them is host-specific until an opti
 9. Contain exceptions at the boundary.
 10. Keep `nxmod_init` working for legacy mods.
 11. Do not bump a host API version merely to advertise NXP.
-12. Record the exact host version and test result in `COMPATIBILITY.md`.
+12. Forward `trinity.registry` to the loaded Trinity module if the host does not implement it natively; never create a second registry.
+13. Record the exact host version and test result in `COMPATIBILITY.md`.

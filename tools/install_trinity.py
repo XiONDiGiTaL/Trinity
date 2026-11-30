@@ -2,9 +2,9 @@
 """Download, verify and install an official Trinity release into a host's mods folder.
 
 Examples:
-    python tools/install_trinity.py --host-dir "X:/fefw-recomp-0.2.13" --version 0.2.0
-    python tools/install_trinity.py --host-dir "X:/ObeliskChamber-0.3.2" --version 0.2.0
-    python tools/install_trinity.py --mods-dir ./mods --version 0.2.0 --platform linux-x64
+    python tools/install_trinity.py --host-dir "X:/fefw-recomp-0.2.13" --version 0.3.0
+    python tools/install_trinity.py --host-dir "X:/ObeliskChamber-0.3.2" --version 0.3.0
+    python tools/install_trinity.py --mods-dir ./mods --version 0.3.0 --platform linux-x64
 
 The official SHA256SUMS is downloaded first and the selected archive is checked
 before anything is extracted. `--bundle` only stages the verified payload for a
@@ -26,7 +26,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 REPO = "https://github.com/XiONDiGiTaL/Trinity"
-DEFAULT_VERSION = "0.2.0"
+DEFAULT_VERSION = "0.3.0"
 
 
 def request_bytes(url: str) -> bytes:
