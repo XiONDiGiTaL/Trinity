@@ -637,9 +637,20 @@ withdrawal and a second `LoadLibrary`/`dlopen` of the same Trinity path. The
 direct state-machine test is `registry_state_machine`; the module test is
 `registry_cross_module`.
 
-Neither test is a game-runtime test. No host launcher or game runtime in this
-workspace was used to drive a provider and consumer together; see
-[`COMPATIBILITY.md`](COMPATIBILITY.md) for the exact evidence level.
+The native harness is not a game-runtime test. On 30 November 2026 the
+installed EmblemWeave runtime loaded the official 0.3.0 payload and these two
+example DLLs as ordinary mods: the provider loaded before `TrinityCore` and
+retried its early miss at `nxmod_init`, then published; the NXP consumer read
+the three-entry table through `host->get_interface`. A second run loaded the
+opt-in [`tests/runtime/registry_probe.cpp`](../tests/runtime/registry_probe.cpp)
+as a third mod. It verified the missing-name and incompatible-version null
+results, the `-5` conflict rejection, withdrawal, the consumer's return to
+`provider missing`, and generation `1 -> 2` in the real host. Both runs were
+headless, so the panel was not drawn and no gameplay was exercised. Build the
+probe with `-DTRINITY_BUILD_RUNTIME_PROBE=ON`; see
+[`tests/runtime/README.md`](../tests/runtime/README.md). See
+[`COMPATIBILITY.md`](COMPATIBILITY.md) section 2d and
+[`evidence/emblemweave-registry-runtime.log`](evidence/emblemweave-registry-runtime.log).
 
 ## 14. Limits and future work
 

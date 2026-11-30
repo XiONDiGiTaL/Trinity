@@ -24,7 +24,7 @@ Compilation is not loading. Loading is not rendering. Rendering is not gameplay.
 | --- | --- | --- | --- |
 | Source inspected | S, full checkout at `c302f0a` | S, v0.2.13 tag and current master | S, current 0.3.2 source |
 | Package inspected | S, development build | P | P |
-| `NXMOD_API_VERSION` | 4 | 3 in package; 4 planned upstream | 5 |
+| `NXMOD_API_VERSION` | 4 in the 0.2.0 runs; 6 in the 30 November 2026 installed runtime | 3 in package; 4 planned upstream | 5 |
 | `nxmod_init` | Present, S and L | Present, P | Present, P |
 | `nxmod_early` | Present, S | Present, P | Present, P |
 | `on_frame` | Present, S and R | Present, P | Present, P |
@@ -38,6 +38,11 @@ Compilation is not loading. Loading is not rendering. Rendering is not gameplay.
 | Launcher adapter source | Native page in the host tree | Tauri page source in this repo | Tauri page source in this repo |
 | Launcher window verified | Native page captured from the release launcher | Actual 0.2.13 Tauri window built from the tag | Actual 0.3.2 Tauri window built from current source |
 | Gameplay effect | None; Trinity changes no game state | None | None |
+
+The EmblemWeave column records two runtime builds. The 0.2.0 rows above were
+observed on an API 4 development runtime. The 0.3.0 run in section 2d used the
+installed runtime, which reported `nxmod-api-6`. Each claim names the runtime
+that produced it; the older rows are not retroactive API 6 results.
 
 ## 2a. Published code mods alongside Trinity
 
@@ -85,6 +90,9 @@ panel action was performed.
 | Windows x64 | C | L: EmblemWeave development runtime, prepared fefw-recomp 0.2.13 and prepared ObeliskChamber 0.3.2 | R: init with three mods in all three hosts; first frame in fefw-recomp and ObeliskChamber; panel registration in EmblemWeave and ObeliskChamber; demo panel rendered in EmblemWeave; settings written |
 | Linux x64 | C | L: native `dlopen` harness | R: init, panel, settings, frame and shutdown in the harness; no game runtime |
 
+The installed EmblemWeave runtime also loaded the 0.3.0 payload on 30 November
+2026; that headless run is section 2d.
+
 The Linux shared object is ELF64 x86-64 with `nxp_get_plugin` and `nxmod_init`.
 It links only the standard C++/system libraries. This is not a Linux game host
 result and does not prove a Linux launcher. Steam Deck and Proton were not
@@ -92,10 +100,11 @@ tested.
 
 ## 2c. Registry verification
 
-The registry was built on Windows x64 and Linux x64 from the same source. Both
-platforms run these CTest cases: the registry state machine, the separate-module
+The registry was built on Windows x64 and Linux x64 from the same source. Windows
+and Linux run these CTest cases: the registry state machine, the separate-module
 registry harness, the NXP host harness, the demo host harness, and compatibility
-adapter mappings for API 3, 4, 5 and 6. The state-machine test covers nulls,
+adapter mappings for API 3, 4, 5 and 6. Linux also runs the dlopen-cache
+regression test. The state-machine test covers nulls,
 invalid and reserved names, idempotent and conflicting registration, minimum
 versions, unauthorized withdrawal, generation changes, enumeration capacities
 and strides, pointer stability and concurrent registration/lookup/withdrawal.
@@ -115,11 +124,79 @@ proves:
 - loading the same Trinity path twice does not create a second module or table.
 
 This is compilation, native module loading and runtime lookup through the actual
-export. It is **not** a game-runtime test, not a visual panel test, and not a
-claim that a provider installed before `TrinityCore` can publish from
-`nxmod_early`. The observed loader order and that limitation are documented in
-[`REGISTRY.md`](REGISTRY.md) section 9. The 0.3.0 registry package has not been
-loaded by a game runtime; the 0.2.0 host evidence above is unchanged.
+export. It is **not** itself a game-runtime test; section 2d is the separate
+game-runtime session. It is not a visual panel test and does not claim that a
+provider installed before `TrinityCore` can publish from `nxmod_early`; the
+provider in 2d took the documented retry path. The 0.2.0 host evidence above is
+unchanged.
+
+## 2d. Trinity 0.3.0 provider/consumer session in EmblemWeave
+
+On 30 November 2026 the official Windows x64 0.3.0 payload (zip SHA-256
+`ed4c7797...e26a0`, `Trinity.dll` SHA-256 `fb2c1ac9...2590a1`) was installed in
+the real EmblemWeave runtime at `E:\EmblemWeave\data\play\mods\TrinityCore`.
+The existing `.nxp-settings.ini` was kept. The runtime was the installed
+`E:\EmblemWeave\data\play\fefw.exe` (SHA-256 `47c00cf8...0af0c`), game update
+131072, run headless with a 20-second deadline.
+
+Two separate example modules were added as ordinary loader-visible mods:
+
+| Folder | DLL | SHA-256 | Purpose |
+| --- | --- | --- | --- |
+| `ARegistryProvider` | `TrinityRegistryProvider.dll` | `1c1bfbbf...d55d94` | legacy NxModApi provider; exports `nxmod_early` and `nxmod_init` |
+| `ZRegistryConsumer` | `TrinityRegistryConsumer.dll` | `f9722ed5...20ac56` | NXP consumer; asks the host for `trinity.registry` |
+
+The provider folder sorted before `TrinityCore`, and the consumer after it. The
+host loaded all three code mods in that order and called `nxmod_early`
+immediately after each load. The log recorded:
+
+```text
+mods: ARegistryProvider/TrinityRegistryProvider.dll: nxmod_early: Trinity registry is not loaded; will retry at nxmod_init
+mods: TrinityCore/Trinity.dll: registry online: generation 0, 0 registered interface(s)
+mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: registry consumer: provider is not registered yet
+```
+
+At the first frame boundary the host called `nxmod_init` in load order. The
+provider's retry published; the consumer's retry read the table:
+
+```text
+mods: TrinityCore/Trinity.dll: registry published example.provider.roster v1 (example.provider)
+mods: ARegistryProvider/TrinityRegistryProvider.dll: nxmod_init: published example.provider.roster v1 with 3 character(s)
+mods: TrinityCore/Trinity.dll: Trinity Core 0.3.0 on emblemweave (nxmod-api-6), host prefix emblemweave., capabilities 0x000000ff
+mods: TrinityCore/Trinity.dll: panel registered
+mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: registry consumer: 3 character(s), first=Alear
+```
+
+All three code mods logged `code mod started`. The consumer is an NXP plugin
+and used `host->get_interface`, not a direct provider DLL lookup. The
+compatibility adapter's source consults the host's native API 6 table first and
+falls back to the loaded Trinity module; the log shows the consumer received
+the example provider's table.
+
+Evidence level: **L, R**. The 0.3.0 release DLL loaded and initialized in the
+real host; the provider retried a pre-Trinity miss and published; the consumer
+read the provider's three-character table through the host. The panel registered
+but was not drawn or visually inspected (V: N). No UI interaction, settings
+change, save, turn or gameplay action was exercised (N). Repeated-load
+behavior was not rerun in the game host (N); the native module harness covers
+it separately.
+
+A second headless run added the opt-in
+[`tests/runtime/registry_probe.cpp`](../tests/runtime/registry_probe.cpp) as a
+separate code mod. After 120 frames it observed the ready consumer (3/3), then
+verified a missing name and an incompatible version both return null, a
+conflicting registration is rejected with `-5`, `withdraw_provider` returns
+`0`, the interface is no longer discoverable, the consumer re-probes to
+`provider missing` with count `0`, and the generation advances `1 -> 2`. The
+exact log line and module hashes are in
+[`evidence/emblemweave-registry-runtime.log`](evidence/emblemweave-registry-runtime.log).
+This is still a headless example-module test: no third-party mod's interfaces
+and no UI or gameplay action were exercised.
+
+The host reported `nxmod-api-6`, not API 4. The older 0.2.0/API 4 evidence
+above remains the evidence for that runtime and is not upgraded by this run.
+This run also does not establish a 0.3.0 game-runtime result for fefw-recomp or
+ObeliskChamber; the 0.2.0 evidence for those hosts is unchanged.
 
 ## 3. What the compatibility adapter exposes
 
@@ -177,13 +254,18 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | --- | --- | --- |
 | NXP header compiles | C | Build output |
 | Demo and Trinity Core can be built | C | `tools/build-windows.ps1`, 25 November 2026 |
-| Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 8/8 passed on Windows and Linux, 30 November 2026 |
+| Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 8/8 passed on Windows and 9/9 on Linux, 30 November 2026 |
 | Registry state machine covers validation, conflicts, enumeration, lifetime and concurrency | C, R | `registry_state_machine` passed on Windows and Linux |
 | Separate provider and consumer modules use the same registry through the exported path | C, L, R | `registry_cross_module` passed on Windows and Linux; provider and consumer are separate DLLs/shared objects |
+| Official Trinity 0.3.0 DLL loads and initializes in the installed EmblemWeave runtime | L, R | `docs/evidence/emblemweave-registry-runtime.log`; `Trinity Core 0.3.0 on emblemweave (nxmod-api-6)` |
+| Example provider retries a pre-Trinity miss at `nxmod_init` and publishes in EmblemWeave | R | `docs/evidence/emblemweave-registry-runtime.log` |
+| Example NXP consumer reads the provider table through the host in EmblemWeave | L, R | Same log; 3 characters, first=Alear |
+| EmblemWeave registry rejects missing, incompatible and conflicting entries, and handles provider withdrawal | C, L, R | `tests/runtime/registry_probe.cpp`; `RUNTIME REGISTRY PASS` in the same log |
+| Trinity 0.3.0 panel is visually inspected in EmblemWeave | N | Panel registration is logged; the run was headless |
+| Trinity 0.3.0 provider/consumer session in fefw-recomp or ObeliskChamber | N | Not tested |
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
 | Compatibility adapter maps simulated API 3, 4, 5 and 6 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5`, `api6` passed |
 | Adapter settings and file callbacks round-trip through fake host | C, R | `nxmod_adapter_test` |
-| Compatibility adapter links against `NxModApi` v4 | C | Build output |
 | EmblemWeave development build loads `nxmod_init` | L | Runtime log in `docs/evidence/` |
 | Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | `docs/evidence/trinity-core-runtime.log`, `docs/evidence/mod-compat-runtime.log` |
 | Trinity Core prefix classifier accepts five and rejects one unknown name at runtime | R | `docs/evidence/mod-compat-runtime.log` |
@@ -206,7 +288,7 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | `X:\EmblemWeave` runtime loads a launcher-staged root DLL | L | `x-emblemweave-dropin-runtime.log` |
 | Launcher change is merged into either host repository | N | Local checkouts only |
 | Native EmblemWeave page | V | `emblemweave-trinity.png`, EmblemWeave 0.1.43 |
-| Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 8/8; native harness and separate-module PASS |
+| Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 9/9; native harness and separate-module PASS |
 | Steam Deck or Proton compatibility | N | Not tested |
 | Gameplay changes | N | No gameplay interface |
 
@@ -217,7 +299,10 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 The installed EmblemWeave 0.1.43 runtime at `E:\EmblemWeave\data\play\fefw.exe`
 loads code mods and was used for the drop-in run: it staged and loaded the 0.2.0
 payload, identified `emblemweave` / `nxmod-api-4`, registered the panel and ran
-the prefix classifier.
+the prefix classifier. On 30 November 2026 the same installed runtime loaded
+the 0.3.0 payload and reported `nxmod-api-6`; that run is section 2d. It used a
+provider and consumer example pair and did not change the older API 4 rows.
+The panel was not visually inspected and no gameplay was exercised.
 
 The second 0.1.43 install at `X:\EmblemWeave` has its own `fefw.exe` (SHA-256
 `8a2d0af5...8a77ef6`) and also loads code mods. It had no game INI, so a valid

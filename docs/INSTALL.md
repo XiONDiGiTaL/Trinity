@@ -59,8 +59,10 @@ preserved. Launcher maintainers can use the prepared module and patches in
 This path was verified on all three hosts on 25 November 2026: root and
 `plugins/` placements (including a nested `TrinityCore/exefs` package) restored
 the 0.2.0 payload, and each game runtime logged `Trinity Core 0.2.0 on
-<host>`. The 0.3.0 registry build has not yet been loaded by those game
-runtimes; its evidence is the native module harness, not a game install. The second EmblemWeave install at `X:\EmblemWeave` also staged a root DLL.
+<host>`. The 0.3.0 registry build was loaded later by the installed EmblemWeave
+runtime at `E:\EmblemWeave` in a headless provider/consumer run; it has not yet
+been loaded by the fefw-recomp or ObeliskChamber game runtimes. See
+[COMPATIBILITY](COMPATIBILITY.md) section 2d. The second EmblemWeave install at `X:\EmblemWeave` also staged a root DLL.
 With a generated valid INI that reuses the E: game dump, its runtime loaded
 Trinity on API 4. Its shader cache was empty, so translated draws were skipped;
 that is not a visual result.
@@ -116,6 +118,32 @@ canonical `Trinity.dll` name; Windows is case-insensitive, but release packages
 must not rely on that. A drop-in DLL is version-checked the same way: an older
 package does not replace a newer installed copy, and the settings file is left
 alone.
+
+### Updating from EmblemWeave's Mods page
+
+EmblemWeave builds that include this integration put Trinity Core in an
+expandable section of the Mods page. **Check for updates** reads the official GitHub `releases/latest`
+endpoint; it does not use a hardcoded version. The **Update** or **Reinstall**
+action downloads the Windows x64 runtime archive even when the launcher itself
+runs on Linux, because the game executable is the Windows runtime under Proton.
+The launcher then:
+
+- verifies the archive against the release's `SHA256SUMS` and GitHub's asset
+  digest before extraction;
+- rejects absolute paths, traversal, links and files outside the known
+  `TrinityCore/` payload;
+- keeps `.nxp-settings.ini` and other user-created files;
+- stages the new folder, moves the old one to `mods-removed`, and restores it if
+  the replacement or final verification fails;
+- refuses a downgrade or an update while the game is running.
+
+The version in the section is the manifest version on disk. The runtime
+indicator is separate: it reports whether the last game log shows the DLL
+loaded, Trinity initialized, the registry came online and the panel was
+registered. A file check is not gameplay evidence. See the host's
+[docs/TRINITY.md](https://github.com/XiONDiGiTaL/EmblemWeave/blob/main/docs/TRINITY.md)
+for the UI and recovery details; the updater's release asset selection and
+checksum rules are implemented in `apps/emblemweave/src/trinity_update.rs`.
 
 ## Bundled distribution for host maintainers
 

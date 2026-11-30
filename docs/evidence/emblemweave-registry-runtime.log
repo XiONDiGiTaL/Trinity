@@ -1,0 +1,168 @@
+# EmblemWeave host run: Trinity 0.3.0 registry examples
+
+Status: 30 November 2026. Two headless EmblemWeave sessions are recorded here:
+run A is load/init and lookup; run B exercises the registry's missing,
+incompatible, conflict and withdrawal paths from inside the real host. Neither
+is a visual or gameplay result.
+
+## Setup
+
+| Item | Value |
+| --- | --- |
+| Host | Installed EmblemWeave runtime, `E:\EmblemWeave\data\play\fefw.exe` |
+| Host SHA-256 | `47c00cf895f8375d8a426e48e7bc31d8d14993118fe2ca4ad39aa45303b0af0c` |
+| Host identity reported by Trinity | `emblemweave`, `nxmod-api-6`, prefix `emblemweave.`, capabilities `0x000000ff` |
+| Game | Fire Emblem: Fortune's Weave, update 131072 |
+| Mode | Headless Vulkan, no window, 20-second deadline |
+| Payload | Official `Trinity-v0.3.0-windows-x64.zip` |
+| Payload zip SHA-256 | `ed4c7797f73d120bbf1cbf7c0f0f0757543b0e7dd2312b83184d0950b94e26a0` |
+| Installed DLL | `TrinityCore\exefs\Trinity.dll`, SHA-256 `fb2c1ac9bf7a6fbc271907d83b6b4bf9a959924bd85f930a0ce4e2f5942590a1` |
+| Installed manifest | `plugin.json` version `0.3.0` |
+| Existing settings | `.nxp-settings.ini` preserved: `trinity.enabled=1`, `trinity.prefix_guard=1` |
+| Provider (run A) | `ARegistryProvider\exefs\TrinityRegistryProvider.dll`, SHA-256 `1c1bfbbf6adfbd9972f77b2e5b19d733ac2f91edb0c7e320ff14646ed0d55d94` |
+| Consumer (run A) | `ZRegistryConsumer\exefs\TrinityRegistryConsumer.dll`, SHA-256 `f9722ed5fd269971b282fce0b6aaf621040e309209116853ee975bc1b920ac56` |
+| Other installed mod | `Weapon Durability` (RomFS only) |
+
+The provider and consumer DLLs were built from this checkout on 30 November
+2026. Their `examples/` source is identical to `v0.3.0` (`git diff v0.3.0 --
+examples` was empty). The registry client linked into those DLLs includes the
+local success-cache change that was uncommitted at run time; the 0.3.0 payload
+itself is the published release binary above.
+
+Command, from `E:\EmblemWeave\data\play`:
+
+```text
+NXRT_DIAG_WATCHDOG_SECONDS=3600 NXRT_LAUNCHER_DIR=E:\EmblemWeave\engine\fefw-recomp \
+  fefw.exe --ini fefw.ini --headless --max-seconds 20
+```
+
+Exit code `124` is the runtime's documented `--max-seconds` deadline exit. The
+deadline was logged at 22.173 s and the end-of-run teardown returned at
+22.509 s.
+
+The runtime wrote its full log through `fefw.ini` to
+`E:\EmblemWeave\data\play\fefw.log`; a copy is kept outside version control at
+`Trinity/build/emblemweave-registry-runtime-full.log`.
+
+## Loader order and early calls
+
+The loader found four installed mod folders and loaded the code mods in this
+order: `ARegistryProvider`, `TrinityCore`, `ZRegistryConsumer`. The provider
+therefore called `nxmod_early` before Trinity was loaded. Trinity came online
+next. The consumer loaded after Trinity but before the provider's `nxmod_init`,
+so its early lookup found the registry but not the provider.
+
+Exact log lines:
+
+```text
+[  1.710849 I t7100 -] mods: mods folder E:\EmblemWeave\data\play\mods: 4 installed
+[  1.712629 I t7100 -] mods: ARegistryProvider/TrinityRegistryProvider.dll: loaded, starts at the first frame
+[  1.712649 I t7100 -] mods: ARegistryProvider/TrinityRegistryProvider.dll: nxmod_early: Trinity registry is not loaded; will retry at nxmod_init
+[  1.715553 I t7100 -] mods: TrinityCore/Trinity.dll: loaded, starts at the first frame
+[  1.715751 I t7100 -] mods: TrinityCore/Trinity.dll: registry online: generation 0, 0 registered interface(s)
+[  1.716370 I t7100 -] mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: loaded, starts at the first frame
+[  1.716426 I t7100 -] mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: registry consumer: provider is not registered yet
+```
+
+## First-frame initialization
+
+At the first frame boundary the host called `nxmod_init` in load order. The
+provider retried, published its table through Trinity, and the consumer read
+that table through the host interface.
+
+Exact log lines:
+
+```text
+[  6.092112 I t7100 main] mods: TrinityCore/Trinity.dll: registry published example.provider.roster v1 (example.provider)
+[  6.092149 I t7100 main] mods: ARegistryProvider/TrinityRegistryProvider.dll: nxmod_init: published example.provider.roster v1 with 3 character(s)
+[  6.092153 I t7100 main] mods: ARegistryProvider/TrinityRegistryProvider.dll: code mod started (0 hooks)
+[  6.094168 I t7100 main] mods: TrinityCore/Trinity.dll: Trinity Core 0.3.0 on emblemweave (nxmod-api-6), host prefix emblemweave., capabilities 0x000000ff
+[  6.094254 I t7100 main] mods: TrinityCore/Trinity.dll: 5 prefix names accepted, 1 rejected.
+[  6.094259 I t7100 main] mods: TrinityCore/Trinity.dll: panel registered
+[  6.094268 I t7100 main] mods: TrinityCore/Trinity.dll: code mod started (0 hooks)
+[  6.094330 I t7100 main] mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: registry consumer: 3 character(s), first=Alear
+[  6.094335 I t7100 main] mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: code mod started (0 hooks)
+```
+
+The consumer is an NXP plugin. It asked `host->get_interface` for
+`trinity.registry` and did not resolve the provider DLL directly. The
+compatibility adapter's source consults the host's native API 6 table first and
+falls back to the loaded Trinity module; the log shows the consumer received
+the example provider's table.
+
+## Run B: withdrawal and error paths
+
+Run B used the same installed host and payload, plus a third test module built
+from [`tests/runtime/registry_probe.cpp`](../tests/runtime/registry_probe.cpp).
+The probe waits 120 frames, then checks the real provider and NXP consumer
+through their exported test hooks and the host's `trinity_get_interface`.
+
+| Item | Value |
+| --- | --- |
+| Provider (run B) | SHA-256 `4293b90b711841712061777f11e0553691540abe3227bb5286e3395ed8d69050` |
+| Consumer (run B) | SHA-256 `b9d3cc15b510c472b92822fbb0c8033e4428f8743924ed92cf8d9a124cbd121d` |
+| Probe | `MRegistryProbe\exefs\TrinityRegistryProbe.dll`, SHA-256 `d6e7fe917903ef2f220eae959ae69551a0692dfe437054eb3c1e64a3b931d89b` |
+| Build option | `-DTRINITY_BUILD_EXAMPLES=ON -DTRINITY_BUILD_RUNTIME_PROBE=ON`; target `registry_runtime_probe` |
+| Mode | Headless Vulkan, no window, 20-second deadline |
+
+Exact log lines:
+
+```text
+[  0.641499 I t23988 -] mods: MRegistryProbe/TrinityRegistryProbe.dll: loaded, starts at the first frame
+[  3.490535 I t23988 main] mods: TrinityCore/Trinity.dll: registry published example.provider.roster v1 (example.provider)
+[  3.490544 I t23988 main] mods: MRegistryProbe/TrinityRegistryProbe.dll: runtime registry probe loaded; checking after 120 frames
+[  3.494547 I t23988 main] mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: registry consumer: 3 character(s), first=Alear
+[  4.711646 I t23988 main] mods: ZRegistryConsumer/TrinityRegistryConsumer.dll: registry consumer: provider is not registered yet
+[  4.711652 I t23988 main] mods: MRegistryProbe/TrinityRegistryProbe.dll: RUNTIME REGISTRY PASS: table=1 consumer-before=3/3 missing=1 incompatible=1 conflict=-5 withdraw=0 lookup-after=1 consumer-after=1/0 generation=1->2
+```
+
+The probe's fields mean: the table was found; the consumer was ready with
+three characters before withdrawal; a missing name and a minimum version of 2
+both returned null; a conflicting registration was rejected with
+`TRINITY_REGISTRY_ERR_CONFLICT` (`-5`); provider-wide withdrawal returned
+`TRINITY_REGISTRY_OK` (`0`); the interface was no longer discoverable; the
+consumer re-probed to status 1 (`provider missing`) with count 0; and the
+generation advanced from 1 to 2.
+
+The full run log is kept outside version control at
+`Trinity/build/emblemweave-registry-runtime-withdrawal.log`. The three test mod
+folders were removed after the run.
+
+## What run A establishes
+
+- L, R: the official 0.3.0 Windows x64 DLL loaded and initialized in the real
+  EmblemWeave runtime; the host reported `nxmod-api-6`.
+- R: a provider loaded before `TrinityCore` missed in `nxmod_early`, retried in
+  `nxmod_init`, and published `example.provider.roster` v1 with three entries.
+- L, R: an NXP consumer loaded before the provider's init but after Trinity
+  read the provider-owned table through the host and logged
+  `3 character(s), first=Alear`.
+- R: Trinity 0.3.0 logged `panel registered`.
+
+## What run B establishes
+
+- R: the real host's registry rejects a conflicting registration and an
+  incompatible minimum version without replacing the active entry.
+- R: provider-wide withdrawal removes discoverability, increments the
+  generation, and the NXP consumer re-probes to its missing-provider state.
+- R: a missing interface name returns null in the real host.
+- C, L, R: the opt-in probe built and loaded as a separate code mod without
+  linking to Trinity, the provider or the consumer.
+
+Not established:
+
+- The panel was not drawn, opened or visually inspected; no V result.
+- No UI interaction, settings control, save, turn, facility or gameplay
+  action was exercised.
+- Repeated-load behavior of Trinity was not rerun in the game host. The native
+  module harness covers it separately.
+- Run B used the example provider and consumer only. No third-party mod's
+  interfaces or behavior were exercised.
+- The run covers EmblemWeave with the 0.3.0 payload only. It does not establish
+  a 0.3.0 game-runtime result for fefw-recomp or ObeliskChamber.
+- The host reported API 6. This is not evidence for the older API 4 path; the
+  0.2.0 API 4 results remain separate.
+
+After the capture the two example mod folders were removed. The installed
+`TrinityCore` 0.3.0 payload and the drop-in `plugins\Trinity.dll` remain in
+place.

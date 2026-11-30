@@ -23,6 +23,7 @@ actual launcher windows, not a browser mock or a dev-server render.
 | `fefw-dropin-runtime.log` | fefw-recomp 0.2.13 after staging a nested `plugins\TrinityCore\exefs\Trinity.dll`; API 3 headless load is recorded. |
 | `obelisk-dropin-runtime.log` | ObeliskChamber 0.3.2 after staging a flat `plugins\Trinity.dll`; API 5 panel registration is recorded. |
 | `x-emblemweave-dropin-runtime.log` | The second EmblemWeave 0.1.43 install at `X:\EmblemWeave`, run with a generated valid INI and the root `Trinity.dll` already staged; API 4 load, host identity and panel registration are recorded. |
+| `emblemweave-registry-runtime.log` | The installed EmblemWeave runtime loading the official 0.3.0 payload plus separate provider and NXP consumer examples; provider early miss, init publication, consumer 3-character read and API 6 are recorded. A second probe run records missing/incompatible lookups, conflict rejection, withdrawal and generation change. Headless. |
 | `launcher-plugin-staging.md` | The root/`plugins` staging matrix, stale hashes, staged hashes and staged paths for all three installed launchers. |
 | `fefw-shutdown-124.md` | Timing and source analysis of `--max-seconds`: the `124` status is the runtime's deliberate deadline exit, not a 120-second hang, and does not involve shader-cache or Trinity shutdown. |
 | `linux-host.txt` | The native Linux x64 build, ELF/export checks and `dlopen` harness result. |
@@ -92,6 +93,20 @@ three game runtimes:
 - **ObeliskChamber 0.3.2, API 5:** headless load/init with the same two mods.
   Trinity registered its panel and Turn Control registered its list screen. The
   first frame was reached; nothing was drawn or interacted with.
+
+On 30 November 2026 the installed EmblemWeave runtime at `E:\EmblemWeave`
+loaded the official 0.3.0 payload plus the separate example provider and NXP
+consumer. The host reported `nxmod-api-6`; the provider's pre-Trinity
+`nxmod_early` missed, its `nxmod_init` retry published
+`example.provider.roster` v1, and the consumer read `3 character(s),
+first=Alear` through the host. The Trinity panel registered but was not drawn.
+This is headless initialization and registry-lookup evidence, not visual or
+gameplay evidence. A second run loaded the opt-in
+`tests/runtime/registry_probe.cpp` module; after 120 frames it observed the
+ready consumer, rejected a conflicting registration (`-5`), withdrew the
+provider (`0`), saw the consumer return to provider-missing with count zero,
+and observed generation `1 -> 2`. The exact line is in
+`emblemweave-registry-runtime.log`. The 0.2.0/API 4 runs above remain separate.
 
 This is initialization evidence, not gameplay. The Trinity 0.2.0 panel has not
 yet been captured in a windowed run in any host. The Linux harness is a native
