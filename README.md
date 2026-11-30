@@ -22,7 +22,7 @@ Trinity is not a replacement launcher, a mod manager or a fork of any host proje
 
 | Capability | What it means for a code mod |
 | --- | --- |
-| One plugin interface | A versioned C ABI (`NXP`) with a single discovery entry point and optional interfaces for host identity (`nxp.host`), the underlying `NxModApi` bridge (`nxp.nxmod`), settings, files, frames and a native panel. |
+| One plugin interface | A versioned C ABI (`NXP`) with a single discovery entry point and optional interfaces for host identity (`nxp.host`), the underlying `NxModApi` bridge (`nxp.nxmod`), settings, files, frames and a native panel. An appended canvas v2 adds headings, selectable rows and progress bars while v1 hosts keep working. |
 | Existing mod compatibility | A compatibility adapter maps the documented `NxModApi` 3, 4, 5 and 6 tables. Existing `nxmod_init` mods keep loading; no host API version has to change. |
 | Host-owned interface | The plugin supplies content; the host draws it with its own fonts, spacing, colours, input model and controller navigation. Each launcher remains visually itself. |
 | Shared services | Persisted per-plugin settings, plugin-scoped files and an optional per-frame callback, with capability checks so a plugin degrades cleanly when a host lacks an interface. |

@@ -164,7 +164,7 @@ The plugin owns:
 - values and validation;
 - localization of its own strings.
 
-NXP v1 is not the final UI. It has no tabs, tables, text inputs, dropdowns, dialogs or custom rendering. `docs/NXP.md` records the proposed v2 composite model. It is not implemented.
+NXP v1 is not the final UI. It has no tabs, tables, text inputs, dropdowns, dialogs or custom rendering. Canvas v2 adds three widgets that can be composed from the v1 primitives without a host change: `heading`, `selectable` and `progress`. It is append-only: v1 plugins ignore it, and v2 plugins fall back when the host returns a v1 canvas. Text input, images and composite layouts still need a host-side primitive and remain future work. `docs/NXP.md` has the exact contract.
 
 ## 8. Settings and files
 

@@ -68,6 +68,9 @@ extern "C" {
 /* Appended: nxp.nxmod can return the host's legacy NxModApi table. The
  * interface is still discovered through get_interface, never assumed. */
 #define NXP_CAP_NXMOD (1u << 8)
+/* Appended: the panel canvas is at least NxpUiCanvasV2. The canvas version and
+ * size remain authoritative; this bit is a cheap first look. */
+#define NXP_CAP_UI_WIDGETS_V2 (1u << 9)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -145,6 +148,32 @@ typedef struct NxpUiApi {
 } NxpUiApi;
 
 #define NXP_UI_API_V1_SIZE (offsetof(NxpUiApi, panel_visible) + sizeof(int (*)(void)))
+
+/* ---- nxp.ui canvas, version 2 ------------------------------------------ */
+
+/* Appended to the canvas passed to a panel callback. The host may hand a
+ * version-1 canvas to an older plugin; never read these members unless
+ * ui->version >= 2 and ui->size >= NXP_UI_CANVAS_V2_SIZE. The widgets are still
+ * host-owned and host-styled: heading is a labelled section rule, selectable is
+ * a host-drawn row, and progress is a disabled bar. This version deliberately
+ * does not include text input, images or composite tabs: a legacy NxModUi host
+ * has no primitive for them, so advertising one would be false. A native host
+ * can append further canvas versions without changing this layout. */
+typedef struct NxpUiCanvasV2 {
+    NxpUiCanvas base;
+    void (*heading)(const char* text);
+    int (*selectable)(const char* label, int selected);
+    void (*progress)(float fraction, const char* overlay);
+} NxpUiCanvasV2;
+
+#define NXP_UI_CANVAS_V2_SIZE \
+    (offsetof(NxpUiCanvasV2, progress) + sizeof(((NxpUiCanvasV2*)0)->progress))
+
+/* Cast a panel canvas to v2, or NULL when the host provides only v1. */
+static inline const NxpUiCanvasV2* nxp_ui_canvas_v2(const NxpUiCanvas* ui) {
+    if (!ui || ui->version < 2 || ui->size < NXP_UI_CANVAS_V2_SIZE) return NULL;
+    return (const NxpUiCanvasV2*)ui;
+}
 
 /* ---- nxp.settings, version 1 ------------------------------------------- */
 

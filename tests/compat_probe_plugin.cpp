@@ -16,10 +16,20 @@ const NxpUiApi* ui = nullptr;
 int init_count = 0;
 int shutdown_count = 0;
 int panel_calls = 0;
+int rich_calls = 0;
 int frame_calls = 0;
 
 void panel(const NxpUiCanvas* canvas, void*) {
-    if (canvas && canvas->size == sizeof(NxpUiCanvas) && canvas->version == 1) panel_calls += 1;
+    if (!canvas) return;
+    if (const NxpUiCanvasV2* v2 = nxp_ui_canvas_v2(canvas)) {
+        panel_calls += 1;
+        rich_calls += 1;
+        v2->heading("Probe heading");
+        v2->selectable("Probe row", 1);
+        v2->progress(0.5f, "Half");
+    } else if (canvas->size == sizeof(NxpUiCanvas) && canvas->version == 1) {
+        panel_calls += 1;
+    }
 }
 
 int init(const NxpHostApi* host) {
@@ -49,6 +59,7 @@ extern "C" void probe_reset() {
     probe::init_count = 0;
     probe::shutdown_count = 0;
     probe::panel_calls = 0;
+    probe::rich_calls = 0;
     probe::frame_calls = 0;
 }
 
@@ -60,6 +71,7 @@ extern "C" const NxpUiApi* probe_ui() { return probe::ui; }
 extern "C" int probe_init_count() { return probe::init_count; }
 extern "C" int probe_shutdown_count() { return probe::shutdown_count; }
 extern "C" int probe_panel_calls() { return probe::panel_calls; }
+extern "C" int probe_rich_calls() { return probe::rich_calls; }
 extern "C" int probe_frame_calls() { return probe::frame_calls; }
 
 extern "C" void probe_frame_tick(void*) { probe::frame_calls += 1; }
