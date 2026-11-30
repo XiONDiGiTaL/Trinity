@@ -6,6 +6,7 @@
 
 #include "trinity/registry_client.h"
 
+#include <atomic>
 #include <cstring>
 
 #if defined(_WIN32)
@@ -72,6 +73,21 @@ GetInterfaceFn resolve_export() {
 
 #endif
 
+GetInterfaceFn cached_export() {
+#if defined(_WIN32)
+    return resolve_export();
+#else
+    // A host can ask for the registry many times in one frame. dlopen is only
+    // needed until the first successful discovery; a miss is not cached, so a
+    // module loaded later is found by the next call.
+    static std::atomic<GetInterfaceFn> cached{nullptr};
+    if (const GetInterfaceFn found = cached.load(std::memory_order_acquire)) return found;
+    const GetInterfaceFn resolved = resolve_export();
+    if (resolved) cached.store(resolved, std::memory_order_release);
+    return resolved;
+#endif
+}
+
 bool valid_api(const TrinityRegistryApi* api) {
     return api && api->size >= TRINITY_REGISTRY_API_V1_SIZE && api->version >= 1 &&
            api->provide && api->lookup && api->withdraw && api->list && api->generation &&
@@ -83,7 +99,7 @@ bool valid_api(const TrinityRegistryApi* api) {
 extern "C" const TrinityRegistryApi* trinity_client_registry(uint32_t version) {
     if (version > TRINITY_REGISTRY_VERSION) return nullptr;
     try {
-        const GetInterfaceFn get = resolve_export();
+        const GetInterfaceFn get = cached_export();
         if (!get) return nullptr;
         const auto* api = static_cast<const TrinityRegistryApi*>(
             get(TRINITY_REGISTRY_INTERFACE, version));

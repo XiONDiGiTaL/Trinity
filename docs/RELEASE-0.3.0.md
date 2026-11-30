@@ -58,7 +58,9 @@ size/version validation, rejection, withdrawal and duplicate-load prevention.
 
 CTest now has eight cases: the registry state machine, the cross-module
 harness, the NXP host harness, the demo host harness, and compatibility-adapter
-mappings for API 3, 4, 5 and 6. All eight pass on Windows x64 and Linux x64.
+mappings for API 3, 4, 5 and 6. All eight pass on Windows x64 and Linux x64; a
+ninth Linux-only dlopen-cache regression test was added after release and also
+passes.
 The state-machine suite covers nulls, invalid/reserved names, idempotence,
 conflicts, version compatibility, unauthorized withdrawal, generation,
 enumeration capacity/stride, pointer stability and concurrent
@@ -70,10 +72,15 @@ registration/lookup/withdrawal.
 - Unit/state-machine tests: passed on both.
 - Native module loading and runtime lookup through the exported function and
   the NXP host path: passed on both in the separate-module harness.
-- Game runtime: the 0.2.0 payload remains the last package loaded by the three
-  host runtimes. The registry was **not** driven by a game runtime or a host
-  launcher in this workspace, and the panel's registry section was not visually
-  inspected. The in-process harness is not a gameplay test.
+- Game runtime (post-release, 30 November 2026): the official Windows x64
+  0.3.0 payload loaded in the installed EmblemWeave runtime, which reported
+  `nxmod-api-6`. The example provider's pre-Trinity `nxmod_early` missed and its
+  `nxmod_init` retry published `example.provider.roster` v1; the NXP consumer
+  read three characters (`first=Alear`) through the host. The panel registered
+  but was not visually inspected and no gameplay or settings action was
+  exercised. The in-process harness is not a gameplay test. The 0.2.0 payload
+  remains the last package loaded by the fefw-recomp and ObeliskChamber
+  runtimes.
 - Early registration: proven when Trinity is already loaded. A provider whose
   folder sorts before `TrinityCore` cannot register from `nxmod_early` because
   the module is not loaded yet; it must retry at `nxmod_init`. That limitation

@@ -23,7 +23,7 @@ Trinity is not a replacement launcher, a mod manager or a fork of any host proje
 | Capability | What it means for a code mod |
 | --- | --- |
 | One plugin interface | A versioned C ABI (`NXP`) with a single discovery entry point and optional interfaces for host identity, settings, files, frames and a native panel. |
-| Existing mod compatibility | A compatibility adapter maps the `NxModApi` 3, 4 and 5 tables that the three runtimes already expose. Existing `nxmod_init` mods keep loading; no host API version has to change. |
+| Existing mod compatibility | A compatibility adapter maps the documented `NxModApi` 3, 4, 5 and 6 tables. Existing `nxmod_init` mods keep loading; no host API version has to change. |
 | Host-owned interface | The plugin supplies content; the host draws it with its own fonts, spacing, colours, input model and controller navigation. Each launcher remains visually itself. |
 | Shared services | Persisted per-plugin settings, plugin-scoped files and an optional per-frame callback, with capability checks so a plugin degrades cleanly when a host lacks an interface. |
 | Plugin-to-plugin registry | `trinity.registry` lets independent code mods publish and consume versioned, provider-owned tables without linking to one another. The service is optional, process-wide and available through both NXP and legacy NxModApi discovery. |
@@ -37,7 +37,7 @@ The compatibility adapter is the bridge that makes current hosts work without a 
 
 | Project | Launcher | Code-mod API at the tested version | Trinity integration |
 | --- | --- | --- | --- |
-| [EmblemWeave](https://github.com/XiONDiGiTaL/EmblemWeave) | Native egui / Rust | `NxModApi` 4 | Native Trinity page in the host tree; NXP compatibility adapter loaded by the development runtime and the Trinity panel registered. |
+| [EmblemWeave](https://github.com/XiONDiGiTaL/EmblemWeave) | Native egui / Rust | `NxModApi` 6 in the installed 0.1.43 runtime; 4 in the development runtime | Native Trinity page in the host tree; NXP compatibility adapter loaded by the development runtime and the Trinity panel registered. The installed runtime also loaded the 0.3.0 payload on API 6. |
 | [fefw-recomp](https://github.com/metrist38/fefw-recomp) | Tauri 2 / Vite | `NxModApi` 3 in 0.2.13; API 4 planned upstream | Host-styled Tauri page adapter and patch; Trinity Core 0.2.0 loaded headless on API 3, where no panel slot exists. |
 | [ObeliskChamber](https://github.com/xinthefreefallxai/ObeliskChamber) | Tauri 2 / Vite | `NxModApi` 5 | Panel-styled Tauri page adapter and patch; Trinity Core 0.2.0 loaded headless on API 5 and registered its panel. |
 
@@ -57,7 +57,8 @@ These show the launcher surface, not the in-game Trinity panel. Runtime loading 
 
 | Host | Verified | Not yet verified |
 | --- | --- | --- |
-| EmblemWeave (development runtime, API 4) | Windows x64 DLL loaded and initialized alongside two published code mods; demo panel rendered under F1 > Advanced > Mods; Trinity panel registration and prefix checks logged; settings persisted through the adapter. | A windowed capture of the Trinity 0.2.0 panel; any save, turn or gameplay action. |
+| EmblemWeave (development runtime, API 4; 0.2.0 runs) | Windows x64 DLL loaded and initialized alongside two published code mods; demo panel rendered under F1 > Advanced > Mods; Trinity panel registration and prefix checks logged; settings persisted through the adapter. | A windowed capture of the Trinity 0.2.0 panel; any save, turn or gameplay action. |
+| EmblemWeave (installed 0.1.43 runtime, API 6; 0.3.0 run) | Windows x64 0.3.0 release DLL loaded and initialized; the example provider retried a pre-Trinity miss and published at `nxmod_init`; the NXP consumer read its three-character table (`Alear`); a second probe run rejected a conflict, withdrew the provider and observed the generation change; Trinity panel registration logged. | Visual panel, settings interaction or gameplay. |
 | fefw-recomp 0.2.13 (API 3) | Windows x64 DLL loaded and initialized headless with the same two published mods; first frame reached; settings files created. | A panel (API 3 has no `add_panel` slot); any save, turn or gameplay action. |
 | ObeliskChamber 0.3.2 (API 5) | Windows x64 DLL loaded and initialized headless with the same two published mods; panel registered; first frame reached. | Drawing or interacting with the panel; any save, turn or gameplay action. |
 | Linux x64 | `libTrinity.so` builds as ELF64 x86-64, exports the NXP, legacy-adapter and registry entry points, and passes the native `dlopen` host and separate-module harnesses. | Any Linux game launcher or game runtime; Steam Deck and Proton are untested. |
@@ -67,12 +68,16 @@ Both installed EmblemWeave 0.1.43 runtimes (`E:\EmblemWeave` and
 needed a generated INI and had an empty shader cache, so that run proves loading
 and initialization, not rendering or gameplay.
 
-The 0.3.0 package adds `trinity.registry`. It was built and exercised by the
-separate-module harness on Windows and Linux; it has not yet been loaded by a
-game runtime. The registry panel section has not been visually inspected. Do
-not read the 0.2.0 host results as a 0.3.0 game-runtime result.
+The 0.3.0 package adds `trinity.registry`. The official Windows x64 payload
+has now been loaded by the installed EmblemWeave runtime at `E:\EmblemWeave`
+in a headless 20-second run. The host reported `nxmod-api-6`; the example
+provider's early lookup missed before Trinity loaded, its `nxmod_init` retry
+published `example.provider.roster` v1 with three entries, and the NXP consumer
+read `3 character(s), first=Alear`. The panel registered but was not drawn; no
+settings interaction, save, turn or gameplay action was exercised. The 0.2.0/API 4 results
+above remain separate.
 
-The registry is compiled and exercised on Windows x64 and Linux x64 by a separate provider/consumer module harness. That proves native module discovery and lookup, not a game-runtime provider/consumer session; no host launcher or game runtime in this workspace was used for that sequence. See [docs/REGISTRY.md](docs/REGISTRY.md) and the registry rows in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+The registry is compiled and exercised on Windows x64 and Linux x64 by a separate provider/consumer module harness. That proves native module discovery and lookup. The 30 November 2026 EmblemWeave run adds one game-runtime provider/consumer session; no 0.3.0 session exists yet for fefw-recomp or ObeliskChamber. See [docs/REGISTRY.md](docs/REGISTRY.md) and the registry rows in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 Compilation is not loading. Loading is not rendering. Rendering is not gameplay. The full evidence ledger is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
@@ -117,7 +122,7 @@ These are also the reference mods used to check that Trinity does not disturb an
 
 | Platform | Artifact | Architecture | Runtime dependencies | Verified level |
 | --- | --- | --- | --- | --- |
-| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries. Uses the x64 Microsoft C/C++ runtime; a host system without it needs the standard VC++ Redistributable. | Built; loaded by EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 game runtimes. |
+| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries. Uses the x64 Microsoft C/C++ runtime; a host system without it needs the standard VC++ Redistributable. | Built; 0.3.0 loaded by the installed EmblemWeave runtime (API 6); 0.2.0 loaded by EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 game runtimes. |
 | Linux | `libTrinity.so` | ELF64 x86-64 | The standard x86-64 C/C++ runtime already present on desktop distributions (`libstdc++`, `libgcc_s`, `libc`). No third-party libraries. | Built; ELF and exports checked; loaded by the native `dlopen` harness. No Linux game host was tested. |
 
 `Trinity.dll` and `libTrinity.so` are different binary formats. Renaming one does not produce the other. Build the matching artifact for the platform and load it with that platform's module loader.

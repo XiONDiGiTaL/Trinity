@@ -13,6 +13,7 @@ set(NXP_NXMOD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../EmblemWeave/engine/fefw-recom
 option(TRINITY_BUILD_TESTS "Build the standalone host harness" ON)
 option(TRINITY_BUILD_DEMO "Build the minimal hello-panel plugin" ON)
 option(TRINITY_BUILD_EXAMPLES "Build the separate registry provider and consumer modules" ON)
+option(TRINITY_BUILD_RUNTIME_PROBE "Build the Windows-only EmblemWeave registry probe" OFF)
 
 set(TRINITY_HOST_INCLUDES
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -61,6 +62,24 @@ if(TRINITY_BUILD_EXAMPLES)
     target_link_libraries(registry_consumer_example PRIVATE ${CMAKE_DL_LIBS})
     set_target_properties(registry_consumer_example PROPERTIES
         OUTPUT_NAME "TrinityRegistryConsumer")
+endif()
+
+if(TRINITY_BUILD_RUNTIME_PROBE)
+    if(NOT WIN32)
+        message(FATAL_ERROR "TRINITY_BUILD_RUNTIME_PROBE is a Windows-only EmblemWeave test")
+    endif()
+    if(NOT TRINITY_BUILD_EXAMPLES)
+        message(FATAL_ERROR "TRINITY_BUILD_RUNTIME_PROBE needs TRINITY_BUILD_EXAMPLES=ON")
+    endif()
+    add_library(registry_runtime_probe SHARED
+        tests/runtime/registry_probe.cpp)
+    target_include_directories(registry_runtime_probe PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        ${TRINITY_HOST_INCLUDES})
+    target_compile_definitions(registry_runtime_probe PRIVATE _CRT_SECURE_NO_WARNINGS)
+    set_target_properties(registry_runtime_probe PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "TrinityRegistryProbe")
 endif()
 
 if(TRINITY_BUILD_DEMO)
@@ -116,6 +135,20 @@ if(TRINITY_BUILD_TESTS)
     if(TRINITY_BUILD_DEMO)
         add_test(NAME hello_panel_host_test
             COMMAND nxp_host_test "$<TARGET_FILE:nxp_demo>" demo)
+    endif()
+
+    # Linux discovery uses dlopen(RTLD_NOLOAD); this test interposes dlopen to
+    # prove retries stop after the first success while misses keep retrying.
+    if(UNIX AND NOT APPLE)
+        add_executable(registry_client_cache_test
+            tests/registry_client_cache_test.cpp
+            src/registry_client.cpp)
+        target_include_directories(registry_client_cache_test PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_compile_definitions(registry_client_cache_test PRIVATE _GNU_SOURCE)
+        target_link_libraries(registry_client_cache_test PRIVATE ${CMAKE_DL_LIBS})
+        add_test(NAME registry_client_cache
+            COMMAND registry_client_cache_test "$<TARGET_FILE:trinity_core>")
     endif()
 
     # The adapter is linked into a DLL in normal use. Linking it into this
