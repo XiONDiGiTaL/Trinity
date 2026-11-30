@@ -96,7 +96,34 @@ Version 1 interfaces:
 | `nxp.settings` | `NxpSettingsApi` | `get_int`, `set_int`, `get_string`, `set_string`, `flush` |
 | `nxp.files` | `NxpFileApi` | `read_file`, `write_file` |
 | `nxp.frame` | `NxpFrameApi` | `on_frame` |
+| `nxp.host` | `NxpHostInfoApi` | host id, name, version, ABI version and capabilities |
+| `nxp.nxmod` | `NxModApi` (the host's exact table) | hooks, guest calls, memory, file edits and the v6 `get_interface` where present |
 | `trinity.registry` | `TrinityRegistryApi` | `provide`, `lookup`, `withdraw`, `list`, `generation`, `result_text`, `check_name`, `withdraw_provider` |
+
+`nxp.host` v1 is `NxpHostInfoApi`: `uint32_t size`, `uint32_t version`,
+`uint32_t api_version`, `uint32_t abi_version`, then `host_id`, `host_name`,
+`host_version` and a final `uint32_t capabilities`. `api_version` is the
+underlying `NxModApi` version, `0` when the host has none. Its v1 size is
+`NXP_HOST_INFO_API_V1_SIZE` (`offsetof(capabilities) + sizeof(uint32_t)`). The
+pointers are host-owned and stay valid for the process lifetime.
+
+`nxp.nxmod` v1 is the host's existing `NxModApi`, not a new table. Its first two
+fields are `version` and `size` (the legacy order), so include
+`nxrt/mod_api.h` before reading it. A v3-5 host has no `get_interface`; check
+`size` before touching that appended member. A v6 host's lookup forwards to the
+same registry as the root `get_interface`.
+
+```c
+const NxpHostInfoApi* hi = host->get_interface(host, NXP_INTERFACE_HOST, 1);
+if (hi && hi->size >= NXP_HOST_INFO_API_V1_SIZE && hi->version == 1) {
+    host->log(host, NXP_LOG_INFO, hi->host_name);
+}
+
+const NxModApi* legacy = host->get_interface(host, NXP_INTERFACE_NXMOD, 1);
+if (legacy && legacy->size >= offsetof(NxModApi, free_mem) + sizeof(legacy->free_mem)) {
+    /* hooks, call_guest, guest memory and edit_file are usable here. */
+}
+```
 
 `trinity.registry` has its own public header, [`include/trinity/registry.h`](../include/trinity/registry.h), and its own guide, [`docs/REGISTRY.md`](REGISTRY.md). It is optional. The table begins with `size` and `version`; check both before use. `host->get_interface` returns `NULL` when Trinity is not loaded, when the caller asks for a newer major version, or when the adapter cannot resolve the module.
 
@@ -122,6 +149,7 @@ The host owns the canvas for the duration of the callback. The plugin must close
 | `NXP_CAP_FILES` | Plugin-scoped files are available |
 | `NXP_CAP_FRAME` | A frame callback is available |
 | `NXP_CAP_REGISTRY` | The loaded Trinity module exposes a compatible registry |
+| `NXP_CAP_NXMOD` | `nxp.nxmod` returns the host's underlying `NxModApi` table |
 
 `NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
 
@@ -138,6 +166,8 @@ A bit may be broader than a particular table version. Always check the table siz
 | `nxp.settings` | Any thread; the adapter serializes access |
 | `nxp.files` | Any thread; host-defined synchronization |
 | `trinity.registry` | Any thread; internally locked, no provider callbacks |
+| `nxp.host` | Any thread; the returned table is process-lifetime and immutable |
+| `nxp.nxmod` | Follows the host `NxModApi` contract; `get_interface` any thread when version 6, allocation follows the host's allocator rules |
 
 A panel callback must not block or mutate game state. Queue that work for `nxp.frame`. The panel thread may read and write plugin-local state.
 
@@ -151,6 +181,8 @@ A panel callback must not block or mutate game state. Queue that work for `nxp.f
 - The host owns the UI canvas and host table for the documented lifetime.
 - The compatibility adapter keeps the host table in static storage for the process lifetime. This fixes a real bug where a stack-local table left the panel with garbage host strings.
 - A registry table is provider-owned, immutable after publication and process-lifetime. The registry never copies, interprets or frees it. See the registry guide for the withdrawal rules.
+- `nxp.nxmod` is the exact `NxModApi` the host passed to `nxmod_init`, not a copy or a second wrapper. It is host-owned and valid for the process lifetime. Include `nxrt/mod_api.h` to read it, and check `version` and `size` before reading members. Its first two fields are version then size, the one bridged table with that existing layout.
+- `nxp.nxmod`'s `get_interface` forwards to the underlying version 6 lookup. It is absent (the member is not in `size`) below version 6, and never invents a table. This is the same discovery model as the root `get_interface`, not a second namespace.
 
 ## 8. Settings
 
@@ -188,10 +220,14 @@ It:
 4. exports `nxp_get_plugin` from the plugin source;
 5. keeps a static host table for the process lifetime;
 6. forwards `trinity.registry` to a native `NxModApi` v6 `get_interface` when present, otherwise to the already-loaded Trinity module.
+7. publishes `nxp.host` with the detected identity and the same capabilities as the root table.
+8. publishes `nxp.nxmod` as the host table pointer itself; on version 6 its `get_interface` forwards to the host lookup.
 
 On `NxModApi` v3 it exposes settings, files and frame, but no UI. On v4 and v5 it exposes `nxp.ui` through `add_panel` and `panel_visible`. Version 6 hosts get the registry forwarding path when their table has `get_interface`.
 
 The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it when building a plugin whose descriptor carries the appended `early` callback. This avoids a duplicate `nxmod_early` symbol in a plugin that already exports its own. Trinity Core and the registry consumer example define it; older plugins do not need to.
+
+The path-derived host identity is not the only source of truth: `nxp.host` and the root `host_id` carry the same value from the adapter. A native host should fill both from its real identity. A plugin must still use capabilities and `get_interface` rather than branching on the host name.
 
 The adapter does not unload. It installs an `atexit` shutdown hook.
 

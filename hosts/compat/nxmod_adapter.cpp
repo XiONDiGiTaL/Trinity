@@ -290,6 +290,7 @@ NxpUiApi g_ui{};
 NxpSettingsApi g_settings_api{};
 NxpFileApi g_files_api{};
 NxpFrameApi g_frame_api{};
+NxpHostInfoApi g_host_info{};
 
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
     if (!name) return nullptr;
@@ -306,6 +307,8 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
         return trinity_client_registry(version);
     }
     if (version > 1) return nullptr;
+    if (std::strcmp(name, NXP_INTERFACE_HOST) == 0) return &g_host_info;
+    if (std::strcmp(name, NXP_INTERFACE_NXMOD) == 0) return g_api;
     if (std::strcmp(name, NXP_INTERFACE_UI) == 0) return g_ui_available ? &g_ui : nullptr;
     if (std::strcmp(name, NXP_INTERFACE_SETTINGS) == 0) return g_settings_available ? &g_settings_api : nullptr;
     if (std::strcmp(name, NXP_INTERFACE_FILES) == 0) return g_files_available ? &g_files_api : nullptr;
@@ -326,7 +329,6 @@ void build_host(NxpHostApi* host) {
                       &settings_get_string, &settings_set_string, &settings_flush};
     g_files_api = {sizeof(NxpFileApi), 1, &file_read, &file_write};
     g_frame_api = {sizeof(NxpFrameApi), 1, &frame_on_frame};
-
     *host = {};
     host->abi_version = NXP_ABI_VERSION;
     host->size = sizeof(NxpHostApi);
@@ -335,6 +337,7 @@ void build_host(NxpHostApi* host) {
     host->host_version = g_host_version.c_str();
     host->plugin_dir = g_plugin_dir.c_str();
     host->capabilities = NXP_CAP_HOST_INFO | NXP_CAP_LOG;
+    host->capabilities |= NXP_CAP_NXMOD;
     if (trinity_client_available()) host->capabilities |= NXP_CAP_REGISTRY;
     if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS;
     if (g_settings_available) host->capabilities |= NXP_CAP_SETTINGS;
@@ -342,6 +345,10 @@ void build_host(NxpHostApi* host) {
     if (g_frame_available) host->capabilities |= NXP_CAP_FRAME;
     host->log = &host_log;
     host->get_interface = &host_get_interface;
+
+    g_host_info = {sizeof(NxpHostInfoApi), 1, g_api->version, NXP_ABI_VERSION,
+                   host->host_id, host->host_name, host->host_version,
+                   host->capabilities};
 
     if (g_settings_available) load_settings();
 }

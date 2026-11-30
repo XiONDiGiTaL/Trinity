@@ -108,9 +108,28 @@ bool run_version(uint32_t version) {
 
     const NxpHostApi* host = probe_host();
     if (!check(host && host->abi_version == NXP_ABI_VERSION, "NXP ABI version")) return false;
+    const auto* host_info = static_cast<const NxpHostInfoApi*>(
+        host->get_interface(host, NXP_INTERFACE_HOST, 1));
+    if (!check(host_info && host_info->size >= NXP_HOST_INFO_API_V1_SIZE &&
+                   host_info->version == 1 && host_info->abi_version == NXP_ABI_VERSION &&
++                   host_info->api_version == version,
++               "nxp.host should describe the same host")) return false;
+    if (!check(host_info->host_id == std::string(host->host_id) &&
+                   host_info->host_version == std::string(host->host_version),
+               "nxp.host identity should match the root table")) return false;
+    if (!check((host->capabilities & NXP_CAP_NXMOD) != 0 &&
+                   (host_info->capabilities & NXP_CAP_NXMOD) != 0,
+               "nxp.nxmod capability should be declared")) return false;
+    const auto* nxmod = static_cast<const NxModApi*>(
+        host->get_interface(host, NXP_INTERFACE_NXMOD, 1));
+    if (!check(nxmod == &api, "nxp.nxmod should be the host's exact table, not a wrapper")) return false;
+    if (!check(nxmod->version == version && nxmod->size == sizeof(NxModApi),
+               "nxp.nxmod should keep the host's version and size")) return false;
     if (version >= 6) {
         if (!check(host->get_interface(host, TRINITY_REGISTRY_INTERFACE, 1) == &g_native_registry,
                    "a native v6 registry is forwarded")) return false;
+        if (!check(nxmod->get_interface(nxmod, TRINITY_REGISTRY_INTERFACE, 1) == &g_native_registry,
+                   "nxp.nxmod lookup should forward to the native v6 lookup")) return false;
     } else if (!check(host->get_interface(host, TRINITY_REGISTRY_INTERFACE, 1) == nullptr,
                       "the optional registry is absent without Trinity, not faked")) {
         return false;

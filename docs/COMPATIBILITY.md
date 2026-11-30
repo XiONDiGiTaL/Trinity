@@ -266,6 +266,8 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
 | Compatibility adapter maps simulated API 3, 4, 5 and 6 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5`, `api6` passed |
 | Adapter settings and file callbacks round-trip through fake host | C, R | `nxmod_adapter_test` |
+| `nxp.host` identity and capabilities match the root table | C, R | `nxmod_adapter_api3` through `api6` |
+| `nxp.nxmod` returns the exact host table and forwards a v6 lookup | C, R | `nxmod_adapter_api6`; API 3-5 return the table without a lookup |
 | EmblemWeave development build loads `nxmod_init` | L | Runtime log in `docs/evidence/` |
 | Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | `docs/evidence/trinity-core-runtime.log`, `docs/evidence/mod-compat-runtime.log` |
 | Trinity Core prefix classifier accepts five and rejects one unknown name at runtime | R | `docs/evidence/mod-compat-runtime.log` |

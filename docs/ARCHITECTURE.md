@@ -92,6 +92,8 @@ The current interfaces are all version 1:
 | `nxp.settings` | integer and string get/set, flush |
 | `nxp.files` | scoped read and write |
 | `nxp.frame` | one per-presented-frame callback |
+| `nxp.host` | host identity, ABI version and capabilities |
+| `nxp.nxmod` | the host's exact `NxModApi` table (version-then-size), not a wrapper |
 | `trinity.registry` | provider-owned interface publication, lookup, enumeration, withdrawal and diagnostics |
 
 ## 5. Lifecycle
@@ -128,6 +130,8 @@ A plugin that returns an error from `init` is not considered loaded. The host lo
 | `nxp.frame` callback | Game main thread once per presented frame |
 | `nxp.settings` | Any thread; the host serializes access |
 | `nxp.files` | Any thread; host-defined synchronization |
+| `nxp.host` | Any thread; immutable process-lifetime table |
+| `nxp.nxmod` | Any thread for lookup and mapped checks; allocation follows the underlying host |
 | `trinity.registry` | Any thread; mutex-protected, no provider callbacks while locked |
 
 Rules:

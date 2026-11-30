@@ -39,6 +39,8 @@ extern "C" {
 #define NXP_INTERFACE_SETTINGS "nxp.settings"
 #define NXP_INTERFACE_FILES "nxp.files"
 #define NXP_INTERFACE_FRAME "nxp.frame"
+#define NXP_INTERFACE_HOST "nxp.host"
+#define NXP_INTERFACE_NXMOD "nxp.nxmod"
 
 #define NXP_PLUGIN_ENTRY "nxp_get_plugin"
 
@@ -63,6 +65,9 @@ extern "C" {
 /* Appended: the compatibility adapter found the loaded Trinity registry.
  * get_interface remains authoritative; the registry is optional. */
 #define NXP_CAP_REGISTRY (1u << 7)
+/* Appended: nxp.nxmod can return the host's legacy NxModApi table. The
+ * interface is still discovered through get_interface, never assumed. */
+#define NXP_CAP_NXMOD (1u << 8)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -191,6 +196,35 @@ typedef struct NxpFrameApi {
 } NxpFrameApi;
 
 #define NXP_FRAME_API_V1_SIZE (offsetof(NxpFrameApi, on_frame) + sizeof(int (*)(NxpFrameFn, void*)))
+
+/* ---- nxp.host, version 1 ------------------------------------------------ */
+
+/* The host identity as a versioned interface, for plugins that prefer one
+ * discovery mechanism over reading fields on the root table. Both describe the
+ * same process; get_interface remains authoritative for optional features. */
+typedef struct NxpHostInfoApi {
+    uint32_t size;
+    uint32_t version;
+    uint32_t api_version;   /* the underlying NxModApi version; 0 when absent */
+    uint32_t abi_version;
+    const char* host_id;
+    const char* host_name;
+    const char* host_version;
+    uint32_t capabilities;
+} NxpHostInfoApi;
+
+#define NXP_HOST_INFO_API_V1_SIZE (offsetof(NxpHostInfoApi, capabilities) + sizeof(uint32_t))
+
+/* ---- nxp.nxmod, version 1 ----------------------------------------------- */
+
+/* The shared bridge is the host's own NxModApi table, not a copy and not a
+ * second wrapper. It is the one interface whose header order is version then
+ * size, because that is NxModApi's existing layout. To read it, include
+ * <nxrt/mod_api.h> and cast the get_interface result to const NxModApi*; check
+ * version and size before reading members. A plugin that only includes nxp.h
+ * can use the root host fields instead. The table is host-owned and valid for
+ * the process lifetime. Its get_interface is NULL below API version 6. */
+#define NXP_NXMOD_VERSION 1u
 
 /* ---- plugin descriptor -------------------------------------------------- */
 
