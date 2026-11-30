@@ -152,7 +152,9 @@ def main() -> None:
     win = build_windows(args.version, args.windows, args.out)
     linux = build_linux(args.version, args.linux, args.out)
     sums = args.out / "SHA256SUMS"
-    sums.write_text("\n".join(f"{sha256(p)}  {p.name}" for p in (win, linux)) + "\n", encoding="utf-8")
+    # Write LF explicitly: the checksum file is consumed by both Windows and
+    # Linux, and CRLF makes `sha256sum -c` fail on native Linux.
+    sums.write_bytes(("\n".join(f"{sha256(p)}  {p.name}" for p in (win, linux)) + "\n").encode("utf-8"))
     metadata = {
         "version": args.version,
         "tag": f"v{args.version}",

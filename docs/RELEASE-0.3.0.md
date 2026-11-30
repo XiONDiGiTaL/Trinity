@@ -86,8 +86,8 @@ level.
 ## SHA-256
 
 ```text
-69610eb20ab1b0f5d153300cbedd60de987fd994df515c10b3a057b70492715b  Trinity-v0.3.0-windows-x64.zip
-a1218c7025220844b534206ccadd0eb3bddbb7604cfb57f4579ef3efe178970a  Trinity-v0.3.0-linux-x64.tar.gz
+ed4c7797f73d120bbf1cbf7c0f0f0757543b0e7dd2312b83184d0950b94e26a0  Trinity-v0.3.0-windows-x64.zip
+eef72e3daef381fd0681678f6e49f52591d9ac8084f16a957283029283cf8c39  Trinity-v0.3.0-linux-x64.tar.gz
 ```
 
 The archives are produced by `tools/package_release.py`; the release also
