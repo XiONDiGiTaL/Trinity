@@ -211,7 +211,7 @@ The adapter is linked into a plugin and implements `nxmod_init`. It builds an `N
 
 The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4 or v5 host gets a panel if the table has `add_panel` and `panel_visible`.
 
-Every panel host also receives canvas v2 (`heading`, `selectable`, `progress`) because the adapter composes those widgets from the host's v1 calls. The `nxmod_adapter_api3`..`api6` tests exercise the v2 canvas through a mock `NxModUi`, including the selected-row marker, the 0-100 progress value and the balanced disabled state, on Windows x64 and Linux x64. This is mapping evidence, not a visual inspection of any launcher's rendering.
+The adapter deliberately keeps the canvas at version 1. Headings, selectable rows and progress bars remain plugin-side compositions of v1 widgets; no canvas v2 or extra capability bit is exposed for them. This preserves strict v1 plugins that check `version == 1`, and reserves a future canvas version for host primitives that v1 cannot express.
 
 The adapter detects `host_id` from the module path. A renamed executable can fall back to `nxmod-compatible`. Native adapters must pass the true id. Plugins must use capabilities for behaviour, not the path-derived name.
 

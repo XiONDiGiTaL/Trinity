@@ -65,13 +65,7 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
         ui->text_disabled(host);
         ui->text_disabled(g_host->host_id ? g_host->host_id : "unknown host");
     }
-    const NxpUiCanvasV2* rich = nxp_ui_canvas_v2(ui);
-    if (rich) {
-        rich->heading("Settings");
-        rich->progress(g_speed / 200.0f, "Demo speed");
-    } else {
-        ui->separator("Settings");
-    }
+    ui->separator("Settings");
 
     int enabled = g_enabled;
     if (ui->checkbox("Enabled##nxp-demo", &enabled)) {

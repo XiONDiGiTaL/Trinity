@@ -23,7 +23,6 @@ extern "C" const NxpFrameApi* probe_frame();
 extern "C" const NxpUiApi* probe_ui();
 extern "C" int probe_init_count();
 extern "C" int probe_panel_calls();
-extern "C" int probe_rich_calls();
 extern "C" int probe_frame_calls();
 extern "C" void probe_frame_tick(void*);
 
@@ -76,23 +75,6 @@ int fake_add_panel(const char* title, NxModPanelFn fn, void* user) {
 
 int fake_panel_visible() { return 1; }
 
-std::string g_heading;
-std::string g_button_label;
-std::string g_progress_label;
-int g_progress_percent = -1;
-int g_disabled_begin = 0;
-int g_disabled_end = 0;
-
-void fake_separator(const char* label) { g_heading = label ? label : ""; }
-int fake_button(const char* label) { g_button_label = label ? label : ""; return 0; }
-void fake_begin_disabled(int) { ++g_disabled_begin; }
-void fake_end_disabled() { ++g_disabled_end; }
-int fake_slider_float(const char* label, float* value, float, float, const char*) {
-    g_progress_label = label ? label : "";
-    g_progress_percent = value ? static_cast<int>(*value + 0.5f) : -1;
-    return 0;
-}
-
 bool check(bool condition, const char* message) {
     if (!condition) std::printf("FAIL: %s\n", message);
     return condition;
@@ -104,12 +86,6 @@ bool run_version(uint32_t version) {
     g_panel_user = nullptr;
     g_frame_fn = nullptr;
     g_frame_user = nullptr;
-    g_heading.clear();
-    g_button_label.clear();
-    g_progress_label.clear();
-    g_progress_percent = -1;
-    g_disabled_begin = 0;
-    g_disabled_end = 0;
     probe_reset();
 
     NxModApi api{};
@@ -166,25 +142,14 @@ bool run_version(uint32_t version) {
     const bool expect_ui = version >= 4;
     if (!check((probe_ui() != nullptr) == expect_ui, "UI should exist only on API 4 and later")) return false;
     if (!check(((host->capabilities & NXP_CAP_UI_PANEL) != 0) == expect_ui, "UI capability should follow the table")) return false;
-    if (!check(((host->capabilities & NXP_CAP_UI_WIDGETS_V2) != 0) == expect_ui, "v2 widget capability should follow the table")) return false;
     if (!check((g_panel_fn != nullptr) == expect_ui, "panel registration should follow the table")) return false;
 
     if (expect_ui) {
         if (!check(g_panel_fn != nullptr && g_panel_user != nullptr, "panel callback should be registered")) return false;
         NxModUi canvas{};
         canvas.size = sizeof(NxModUi);
-        canvas.separator = &fake_separator;
-        canvas.button = &fake_button;
-        canvas.begin_disabled = &fake_begin_disabled;
-        canvas.end_disabled = &fake_end_disabled;
-        canvas.slider_float = &fake_slider_float;
         g_panel_fn(&canvas, g_panel_user);
         if (!check(probe_panel_calls() == 1, "panel callback should run through the trampoline")) return false;
-        if (!check(probe_rich_calls() == 1, "the probe should see the v2 canvas")) return false;
-        if (!check(g_heading == "Probe heading", "heading should reach the host as a labelled rule")) return false;
-        if (!check(g_button_label == "[x] Probe row", "selectable should mark the selected row")) return false;
-        if (!check(g_progress_label == "Half" && g_progress_percent == 50, "progress should reach the host as a 0-100 bar")) return false;
-        if (!check(g_disabled_begin == 1 && g_disabled_end == 1, "progress should be disabled and re-enabled")) return false;
         if (!check(probe_ui()->panel_visible() == 1, "panel_visible should pass through")) return false;
     }
 

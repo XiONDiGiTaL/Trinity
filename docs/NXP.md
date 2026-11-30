@@ -137,42 +137,24 @@ tree_pop, tooltip
 
 The host owns the canvas for the duration of the callback. The plugin must close any `begin_disabled` or `tree_node` it opens. The EmblemWeave path already does this on the host side.
 
-### Canvas version 2 (optional)
+### Why there is no canvas v2 yet
 
-An appended canvas adds three host-rendered widgets without changing the v1
-layout. Discover it from the canvas itself, never from the host name:
+`heading`, `selectable` and `progress` are compositions of v1 calls, not host
+primitives:
 
-```c
-const NxpUiCanvasV2* rich = nxp_ui_canvas_v2(ui);
-if (rich) {
-    rich->heading("Settings");
-    rich->progress(0.5f, "Half");
-    if (rich->selectable("Row", 1)) { /* the player picked Row */ }
-}
-```
+- `heading` is `separator(text)`;
+- `selectable` is `button()` with a `[x]`/`[ ]` marker and the plugin's own
+  selected state;
+- `progress` is `begin_disabled(1)`, a 0-100 `slider_float()` and
+  `end_disabled()`.
 
-```c
-typedef struct NxpUiCanvasV2 {
-    NxpUiCanvas base;
-    void (*heading)(const char* text);
-    int (*selectable)(const char* label, int selected);
-    void (*progress)(float fraction, const char* overlay);
-} NxpUiCanvasV2;
-
-#define NXP_UI_CANVAS_V2_SIZE \
-    (offsetof(NxpUiCanvasV2, progress) + sizeof(((NxpUiCanvasV2*)0)->progress))
-
-static inline const NxpUiCanvasV2* nxp_ui_canvas_v2(const NxpUiCanvas* ui);
-```
-
-- `heading` draws a labelled section rule; `separator` remains the v1 form.
-- `selectable` draws one selectable row, marks `selected` as `[x]`, and returns 1 when the player picks it. Labels stay UTF-8 and need the same `##suffix` uniqueness as other widgets.
-- `progress` draws a disabled 0-100 bar with an overlay label; `fraction` is clamped to 0..1 and NaN shows as 0%.
-- The capability bit is `NXP_CAP_UI_WIDGETS_V2`. `nxp_ui_canvas_v2()` is authoritative: an older host returns `NULL`.
-- The v2 canvas is composed from the host's v1 primitives. It therefore works on every API 4-6 host the compatibility adapter supports, including hosts that know nothing about NXP v2.
-- The canvas and its strings are host-owned and valid only during the panel callback. The plugin must not retain `rich` or a label pointer.
-- This version deliberately does not advertise text input, images, tabs or tables. A legacy `NxModUi` host has no primitive for them, so a claim would be false. A native host may append a later canvas version; check `size` and `version`.
-- v1 plugins ignore the appended members, and a v2 plugin falls back to its v1 path when the helper returns `NULL`.
+Every v1 canvas already supports these patterns. A new canvas version for them
+would only add a capability gate: a portable plugin would have to fall back on
+hosts that do not expose v2, even though their v1 canvas can render the same
+thing. Raising the canvas version also changes what strict v1 plugins see; one
+that checks `version == 1` would stop accepting the canvas. A real v2 is
+reserved for host primitives the v1 canvas cannot express, such as text input
+and images, and will be designed when a host provides them.
 
 ## 5. Capabilities
 
@@ -187,7 +169,6 @@ static inline const NxpUiCanvasV2* nxp_ui_canvas_v2(const NxpUiCanvas* ui);
 | `NXP_CAP_FRAME` | A frame callback is available |
 | `NXP_CAP_REGISTRY` | The loaded Trinity module exposes a compatible registry |
 | `NXP_CAP_NXMOD` | `nxp.nxmod` returns the host's underlying `NxModApi` table |
-| `NXP_CAP_UI_WIDGETS_V2` | The panel canvas is at least `NxpUiCanvasV2` |
 
 `NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
 
@@ -199,7 +180,7 @@ A bit may be broader than a particular table version. Always check the table siz
 | --- | --- |
 | `nxp_get_plugin` | Any thread, called once during load |
 | `init` / `shutdown` | Loader or game main thread |
-| `nxp.ui` panel callback (v1 or v2) | Presenting thread while visible |
+| `nxp.ui` panel callback | Presenting thread while visible |
 | `nxp.frame` callback | Game main thread once per presented frame |
 | `nxp.settings` | Any thread; the adapter serializes access |
 | `nxp.files` | Any thread; host-defined synchronization |
@@ -336,8 +317,8 @@ The installed EmblemWeave play executable from 15 November 2026 lacks `nxmod_ini
 
 ## 14. What is not in v1
 
-- Gameplay hooks, guest memory, `call_guest`, file edits through NXP itself (use `nxp.nxmod` when the host has API 6);
-- canvas v2 text input, images, tabs, tables and dialogs (headings, selectable rows and progress bars are available);
+- Gameplay hooks, guest memory, `call_guest`, file edits;
+- composite UI such as tabs, tables, selects, text inputs and dialogs;
 - registry diagnostics through the public ABI (the panel uses an internal snapshot);
 - dependency resolution or load ordering;
 - in-process reload or unload;

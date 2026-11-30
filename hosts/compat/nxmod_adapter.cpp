@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -245,48 +244,19 @@ struct PanelBinding {
     void* user;
 };
 
-// The host table is only valid for the duration of one panel callback. Keeping
-// the active pointer here lets the v2 helpers compose host-owned widgets
-// without copying host state or exposing a second canvas ABI.
-thread_local const NxModUi* g_active_ui = nullptr;
-
-void ui_heading(const char* text) {
-    if (g_active_ui && g_active_ui->separator) g_active_ui->separator(text);
-}
-
-int ui_selectable(const char* label, int selected) {
-    if (!g_active_ui || !g_active_ui->button || !label) return 0;
-    std::string line = selected ? "[x] " : "[ ] ";
-    line += label;
-    return g_active_ui->button(line.c_str());
-}
-
-void ui_progress(float fraction, const char* overlay) {
-    if (!g_active_ui || !g_active_ui->slider_float || !g_active_ui->begin_disabled || !g_active_ui->end_disabled) return;
-    // NaN and negative input show as 0%; values above 1 show as full.
-    if (!(fraction >= 0.0f)) fraction = 0.0f;
-    if (fraction > 1.0f) fraction = 1.0f;
-    float percent = fraction * 100.0f;
-    g_active_ui->begin_disabled(1);
-    g_active_ui->slider_float(overlay && *overlay ? overlay : "Progress", &percent, 0.0f, 100.0f, "%.0f%%");
-    g_active_ui->end_disabled();
-}
-
 void panel_trampoline(const NxModUi* host_ui, void* user) {
     auto* binding = static_cast<PanelBinding*>(user);
     if (!binding || !binding->fn) return;
     if (!host_ui) return;
-    NxpUiCanvasV2 canvas{};
-    std::memcpy(&canvas.base, host_ui, sizeof(NxpUiCanvas));
-    canvas.base.size = static_cast<uint32_t>(sizeof(NxpUiCanvasV2));
-    canvas.base.version = 2;
-    canvas.heading = &ui_heading;
-    canvas.selectable = &ui_selectable;
-    canvas.progress = &ui_progress;
-    const NxModUi* previous = g_active_ui;
-    g_active_ui = host_ui;
-    binding->fn(&canvas.base, binding->user);
-    g_active_ui = previous;
+    // Keep the canvas at version 1. Headings, selectable rows and progress bars
+    // are plugin-side compositions over these v1 calls; a version bump for them
+    // would gate behavior every host already has and break strict v1 plugins
+    // that check `version == 1`. Reserve a new version for real host primitives.
+    NxpUiCanvas canvas{};
+    std::memcpy(&canvas, host_ui, sizeof(canvas));
+    canvas.size = sizeof(NxpUiCanvas);
+    canvas.version = 1;
+    binding->fn(&canvas, binding->user);
 }
 
 int panel_add(const char* title, NxpPanelFn fn, void* user) {
@@ -373,7 +343,7 @@ void build_host(NxpHostApi* host) {
     host->capabilities = NXP_CAP_HOST_INFO | NXP_CAP_LOG;
     host->capabilities |= NXP_CAP_NXMOD;
     if (trinity_client_available()) host->capabilities |= NXP_CAP_REGISTRY;
-    if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS | NXP_CAP_UI_WIDGETS_V2;
+    if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS;
     if (g_settings_available) host->capabilities |= NXP_CAP_SETTINGS;
     if (g_files_available) host->capabilities |= NXP_CAP_FILES;
     if (g_frame_available) host->capabilities |= NXP_CAP_FRAME;
@@ -411,8 +381,6 @@ static_assert(offsetof(NxpUiCanvas, end_disabled) == offsetof(NxModUi, end_disab
 static_assert(offsetof(NxpUiCanvas, tree_node) == offsetof(NxModUi, tree_node), "tree_node offset");
 static_assert(offsetof(NxpUiCanvas, tree_pop) == offsetof(NxModUi, tree_pop), "tree_pop offset");
 static_assert(offsetof(NxpUiCanvas, tooltip) == offsetof(NxModUi, tooltip), "tooltip offset");
-static_assert(offsetof(NxpUiCanvasV2, base) == 0, "the v2 canvas begins with the v1 canvas");
-static_assert(sizeof(NxpUiCanvasV2) == NXP_UI_CANVAS_V2_SIZE, "the v2 canvas size macro must cover every member");
 
 }  // namespace
 
