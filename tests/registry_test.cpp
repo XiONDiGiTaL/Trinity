@@ -5,6 +5,7 @@
 #include "trinity/registry.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -29,9 +30,81 @@ const TrinityRegistryApi* api() {
     return value;
 }
 
+// ---- Published trinity.registry v1 layout ----
+// A third party writes against these, so they are pinned here: a header that reorders, inserts into or widens them
+// while still answering to "trinity.registry" version 1 is not compatible with this runtime. Growing v1 is only legal
+// by appending, which is why the assertions below name the order rather than the total size alone.
+static_assert(TRINITY_REGISTRY_VERSION == 1u, "published registry interface version");
+static_assert(offsetof(TrinityRegistryEntry, provider) < offsetof(TrinityRegistryEntry, name),
+              "TrinityRegistryEntry: provider comes before name");
+static_assert(TRINITY_REGISTRY_ENTRY_V1_SIZE == offsetof(TrinityRegistryEntry, table) + sizeof(const void*),
+              "TRINITY_REGISTRY_ENTRY_V1_SIZE ends at table");
+static_assert(offsetof(TrinityRegistryApi, provide) < offsetof(TrinityRegistryApi, lookup) &&
+                  offsetof(TrinityRegistryApi, lookup) < offsetof(TrinityRegistryApi, withdraw) &&
+                  offsetof(TrinityRegistryApi, withdraw) < offsetof(TrinityRegistryApi, list) &&
+                  offsetof(TrinityRegistryApi, list) < offsetof(TrinityRegistryApi, generation) &&
+                  offsetof(TrinityRegistryApi, generation) < offsetof(TrinityRegistryApi, result_text) &&
+                  offsetof(TrinityRegistryApi, result_text) < offsetof(TrinityRegistryApi, check_name) &&
+                  offsetof(TrinityRegistryApi, check_name) < offsetof(TrinityRegistryApi, withdraw_provider),
+              "TrinityRegistryApi: the published member order");
+static_assert(TRINITY_REGISTRY_API_V1_SIZE ==
+                  offsetof(TrinityRegistryApi, withdraw_provider) + sizeof(TrinityRegistryWithdrawProviderFn),
+              "TRINITY_REGISTRY_API_V1_SIZE ends at withdraw_provider");
+
 int table_one[4] = {1, 2, 3, 4};
 int table_two[4] = {5, 6, 7, 8};
 int table_three[2] = {9, 10};
+
+/// The published layout, checked at run time as well as at compile time: a consumer built against a fork's "v1" reads
+/// the same string and version, so a drift here is what a layout bug looks like from this side.
+void test_abi_layout() {
+    check(TRINITY_REGISTRY_VERSION == 1u, "registry interface version is 1");
+    check(std::strcmp(TRINITY_REGISTRY_INTERFACE, "trinity.registry") == 0,
+          "registry interface name is trinity.registry");
+
+    // TrinityRegistryEntry: size, version, provider, name, interface_version, table.
+    check(offsetof(TrinityRegistryEntry, size) == 0, "entry: size first");
+    check(offsetof(TrinityRegistryEntry, version) == sizeof(uint32_t), "entry: version second");
+    check(offsetof(TrinityRegistryEntry, provider) >= 2 * sizeof(uint32_t), "entry: provider third");
+    check(offsetof(TrinityRegistryEntry, name) ==
+              offsetof(TrinityRegistryEntry, provider) + sizeof(const char*),
+          "entry: name directly after provider, never before it");
+    check(offsetof(TrinityRegistryEntry, interface_version) ==
+              offsetof(TrinityRegistryEntry, name) + sizeof(const char*),
+          "entry: interface_version after name");
+    check(offsetof(TrinityRegistryEntry, table) >=
+              offsetof(TrinityRegistryEntry, interface_version) + sizeof(uint32_t),
+          "entry: table last");
+    check(TRINITY_REGISTRY_ENTRY_V1_SIZE == offsetof(TrinityRegistryEntry, table) + sizeof(const void*),
+          "entry: TRINITY_REGISTRY_ENTRY_V1_SIZE ends at table");
+
+    // TrinityRegistryApi: size, version, provide, lookup, withdraw, list, generation, result_text, check_name,
+    // withdraw_provider. Each of the eight follows the one before it one pointer apart: nothing inserted or reordered.
+    check(offsetof(TrinityRegistryApi, size) == 0, "api: size first");
+    check(offsetof(TrinityRegistryApi, version) == sizeof(uint32_t), "api: version second");
+    const std::size_t order[] = {
+        offsetof(TrinityRegistryApi, provide),        offsetof(TrinityRegistryApi, lookup),
+        offsetof(TrinityRegistryApi, withdraw),       offsetof(TrinityRegistryApi, list),
+        offsetof(TrinityRegistryApi, generation),     offsetof(TrinityRegistryApi, result_text),
+        offsetof(TrinityRegistryApi, check_name),     offsetof(TrinityRegistryApi, withdraw_provider),
+    };
+    check(order[0] >= 2 * sizeof(uint32_t), "api: provide follows size and version");
+    bool one_apart = true;
+    for (std::size_t i = 1; i < sizeof(order) / sizeof(order[0]); ++i) {
+        one_apart = one_apart && order[i] == order[i - 1] + sizeof(TrinityRegistryProvideFn);
+    }
+    check(one_apart, "api: the eight function pointers are the published order, one pointer apart");
+    check(TRINITY_REGISTRY_API_V1_SIZE ==
+              offsetof(TrinityRegistryApi, withdraw_provider) + sizeof(TrinityRegistryWithdrawProviderFn),
+          "api: TRINITY_REGISTRY_API_V1_SIZE ends at withdraw_provider");
+
+    // What this build actually serves.
+    const TrinityRegistryApi* registry = api();
+    check(registry != nullptr, "a table is served for trinity.registry v1");
+    if (!registry) return;
+    check(registry->size >= TRINITY_REGISTRY_API_V1_SIZE,
+          "the served table is at least the published v1 size");
+}
 
 void test_api_and_validation() {
     const TrinityRegistryApi* registry = api();
@@ -285,6 +358,7 @@ void test_concurrency() {
 }  // namespace
 
 int main() {
+    test_abi_layout();
     test_api_and_validation();
     test_provide_lookup_and_conflicts();
     test_withdrawal_and_stability();
