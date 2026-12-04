@@ -42,7 +42,10 @@ public:
     CaptureQueue& operator=(const CaptureQueue&) = delete;
 
     // Queues a PNG write of `utf8_path`. Returns a nonzero request id, or 0 when
-    // the path is rejected, the dispatch refuses, or a request cannot be stored.
+    // the path is rejected or the queue has no dispatch at all (the host cannot
+    // capture, so there is nothing to ask). A dispatch that refuses this one
+    // request keeps the id and reports NXP_CAPTURE_FAILED through status(), so a
+    // plugin can tell a refused request from an unknown id.
     uint32_t request(const char* utf8_path);
 
     // One of NXP_CAPTURE_UNKNOWN / PENDING / WRITTEN / FAILED.

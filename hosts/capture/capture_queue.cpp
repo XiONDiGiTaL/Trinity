@@ -47,6 +47,10 @@ bool CaptureQueue::valid_path(const char* utf8_path, std::string* why) {
 
 uint32_t CaptureQueue::request(const char* utf8_path) {
     if (!valid_path(utf8_path)) return 0;
+    // No dispatch is a host that cannot capture at all: answer the ABI's "cannot
+    // capture" with no id rather than invent a request that is already failed.
+    // A host in that state must not publish the interface (see hosts/capture/).
+    if (!dispatch_) return 0;
     const std::string path(utf8_path);
     uint32_t id = 0;
     {
@@ -56,10 +60,6 @@ uint32_t CaptureQueue::request(const char* utf8_path) {
         } while (id == 0 || entries_.count(id) != 0);
         entries_[id] = Entry{};
         prune_locked();
-    }
-    if (!dispatch_) {
-        complete(id, false, "the host has no capture path");
-        return id;
     }
     if (!dispatch_(id, path)) {
         complete(id, false, "the host could not queue the capture");

@@ -82,9 +82,12 @@ void test_dispatch_failure() {
     expect(queue.status(id) == NXP_CAPTURE_FAILED, "a refused dispatch fails immediately");
     expect(!queue.error(id).empty(), "the failure has a reason");
 
+    // A host with no dispatch cannot capture at all, so it answers 0 like the ABI's
+    // "the host cannot capture": no id, and nothing left pending behind it.
     CaptureQueue empty(nullptr);
-    const uint32_t id2 = empty.request("shot.png");
-    expect(id2 != 0 && empty.status(id2) == NXP_CAPTURE_FAILED, "a host without a capture path fails instead of hanging");
+    expect(empty.request("shot.png") == 0, "a host without a capture path returns no id");
+    expect(empty.outstanding() == 0, "the refused-by-absence request is not pending");
+    expect(empty.status(1) == NXP_CAPTURE_UNKNOWN, "a host without a capture path knows no ids");
 }
 
 void test_history_is_bounded() {
