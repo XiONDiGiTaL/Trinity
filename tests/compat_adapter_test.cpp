@@ -53,11 +53,14 @@ int fake_write(const char* path, const void* data, uint64_t size) {
 }
 
 int g_native_registry = 0;
+int g_native_input = 0;
 
 const void* fake_get_interface(const NxModApi*, const char* name, uint32_t version) {
     if (name && std::strcmp(name, TRINITY_REGISTRY_INTERFACE) == 0 && version <= 1) {
         return &g_native_registry;
     }
+    // A native host that implements nxp.input (the EmblemWeave runtime does).
+    if (name && std::strcmp(name, NXP_INTERFACE_INPUT) == 0 && version <= 1) return &g_native_input;
     return nullptr;
 }
 
@@ -132,6 +135,17 @@ bool run_version(uint32_t version) {
                    "nxp.nxmod lookup should forward to the native v6 lookup")) return false;
     } else if (!check(host->get_interface(host, TRINITY_REGISTRY_INTERFACE, 1) == nullptr,
                       "the optional registry is absent without Trinity, not faked")) {
+        return false;
+    }
+    if (version >= 6) {
+        if (!check(host->get_interface(host, NXP_INTERFACE_INPUT, 1) == &g_native_input,
+                   "a native v6 nxp.input is forwarded, not invented")) return false;
+        if (!check((host->capabilities & NXP_CAP_INPUT) != 0, "the input capability follows the native host")) return false;
+        if (!check(host->get_interface(host, NXP_INTERFACE_CAPTURE, 1) == nullptr,
+                   "nxp.capture stays absent when the native host has none")) return false;
+        if (!check((host->capabilities & NXP_CAP_CAPTURE) == 0, "no capture capability without a native capture")) return false;
+    } else if (!check(host->get_interface(host, NXP_INTERFACE_INPUT, 1) == nullptr,
+                      "nxp.input is absent below v6, not faked")) {
         return false;
     }
     if (!check(host->host_version == std::string("nxmod-api-") + std::to_string(version), "host version should name the NXMod API")) return false;

@@ -46,6 +46,8 @@ std::string g_host_name;
 std::string g_host_version;
 
 bool g_ui_available = false;
+bool g_input_available = false;
+bool g_capture_available = false;
 bool g_settings_available = false;
 bool g_files_available = false;
 bool g_frame_available = false;
@@ -310,6 +312,13 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
         }
         return trinity_client_registry(version);
     }
+    // A native v6 host may implement nxp.input / nxp.capture itself (the
+    // EmblemWeave runtime does). Forward to it: the adapter has no input gate and
+    // no renderer, so it must not answer for those names on its own.
+    if (std::strcmp(name, NXP_INTERFACE_INPUT) == 0 || std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0) {
+        if (g_api && g_api->version >= 6 && g_api->get_interface) return g_api->get_interface(g_api, name, version);
+        return nullptr;
+    }
     if (version > 1) return nullptr;
     if (std::strcmp(name, NXP_INTERFACE_HOST) == 0) return &g_host_info;
     if (std::strcmp(name, NXP_INTERFACE_NXMOD) == 0) return g_api;
@@ -343,6 +352,14 @@ void build_host(NxpHostApi* host) {
     host->capabilities = NXP_CAP_HOST_INFO | NXP_CAP_LOG;
     host->capabilities |= NXP_CAP_NXMOD;
     if (trinity_client_available()) host->capabilities |= NXP_CAP_REGISTRY;
+    // Ask the native host whether it really has these; the bits are advisory and
+    // get_interface stays authoritative.
+    if (g_api->version >= 6 && g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface) && g_api->get_interface) {
+        g_input_available = g_api->get_interface(g_api, NXP_INTERFACE_INPUT, 1) != nullptr;
+        g_capture_available = g_api->get_interface(g_api, NXP_INTERFACE_CAPTURE, 1) != nullptr;
+    }
+    if (g_input_available) host->capabilities |= NXP_CAP_INPUT;
+    if (g_capture_available) host->capabilities |= NXP_CAP_CAPTURE;
     if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS;
     if (g_settings_available) host->capabilities |= NXP_CAP_SETTINGS;
     if (g_files_available) host->capabilities |= NXP_CAP_FILES;
