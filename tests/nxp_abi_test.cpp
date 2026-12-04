@@ -8,6 +8,10 @@
 
 #include "nxp/nxp.h"
 
+// Compiled as C (tests/nxp_c_header.c): proves the header and the language
+// helper work without a C++ compiler, as a C plugin would see them.
+extern "C" int nxp_c_header_selfcheck(void);
+
 static_assert(NXP_INPUT_API_V1_CORE_SIZE == offsetof(NxpInputApi, release) + sizeof(void (*)(const char*)),
               "nxp.input core size covers hold and release");
 static_assert(NXP_INPUT_API_V1_SIZE == sizeof(NxpInputApi), "nxp.input v1 size covers every member");
@@ -78,6 +82,8 @@ int main() {
     expect(!nxp_language_known("en-UX"), "an unlisted tag is unknown, not a prefix match");
     expect(!nxp_language_known("en-US "), "a trailing space is not trimmed");
     expect(std::strcmp(NXP_LANGUAGE_ES_419, "es-419") == 0, "the Latin American Spanish tag keeps its region subtag");
+
+    expect(nxp_c_header_selfcheck() != 0, "the header compiles and behaves as C, not only as C++");
 
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

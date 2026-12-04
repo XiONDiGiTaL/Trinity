@@ -128,7 +128,9 @@ if(TRINITY_BUILD_TESTS)
     # Appended-to-v1 ABI checks and the two host-side services. They need no
     # host runtime: the rules are the part a host applies around its own input
     # gate and renderer.
-    add_executable(nxp_abi_test tests/nxp_abi_test.cpp)
+    # nxp_c_header.c is compiled by the C compiler: the header is a C ABI and
+    # must not quietly grow a C++-only construct.
+    add_executable(nxp_abi_test tests/nxp_abi_test.cpp tests/nxp_c_header.c)
     target_include_directories(nxp_abi_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME nxp_abi_layout COMMAND nxp_abi_test)
 
