@@ -20,6 +20,7 @@
   --t-accent: var(--color-accent, #3f80ff);
   --t-ok: var(--color-ok, #4fc98c);
   --t-warn: var(--color-warn, #e6b04f);
+  --t-err: var(--color-error, #ef6b6b);
   --t-gold: #e2bd5c;
   --t-gold-soft: #f4df9d;
   --t-violet: #8b59df;
@@ -203,6 +204,10 @@
 .trinity-status { display: inline-flex; align-items: center; gap: 5px; color: var(--t-faint); font-size: 9.5px; text-align: right; }
 .trinity-status i { width: 5px; height: 5px; border-radius: 50%; background: var(--t-warn); }
 .trinity-house[data-tone="ok"] .trinity-status i { background: var(--t-ok); box-shadow: 0 0 8px rgba(79, 201, 140, .5); }
+/* off: a capability the host does not offer; error: a plugin or host fault. Both
+   stay readable without relying on colour alone: the status text says which. */
+.trinity-house[data-tone="off"] .trinity-status i { background: var(--t-faint); box-shadow: none; }
+.trinity-house[data-tone="error"] .trinity-status i { background: var(--t-err); box-shadow: 0 0 8px rgba(239, 107, 107, .5); }
 .trinity-house-name { margin-top: 12px; color: var(--t-text); font-size: 15px; font-weight: 700; }
 .trinity-house-meta { display: grid; gap: 5px; margin: 12px 0 0; padding: 10px 0; border-top: 1px solid var(--t-line); border-bottom: 1px solid var(--t-line); }
 .trinity-house-meta > div { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 7px; }
@@ -286,6 +291,8 @@
 .trinity-listing-status { padding: 2px 6px; border-radius: 4px; font-size: 8.5px; }
 .trinity-listing-status[data-tone="ok"] { background: rgba(79, 201, 140, .1); color: var(--t-ok); }
 .trinity-listing-status[data-tone="warn"] { background: rgba(230, 176, 79, .1); color: var(--t-warn); }
+.trinity-listing-status[data-tone="off"] { background: rgba(255, 255, 255, .04); color: var(--t-faint); }
+.trinity-listing-status[data-tone="error"] { background: rgba(239, 107, 107, .12); color: var(--t-err); }
 .trinity-hosts { display: flex; gap: 3px; }
 .trinity-hosts span {
   display: grid;
@@ -336,6 +343,12 @@
 .trinity-check-result { display: flex; gap: 8px; margin-top: 9px; color: var(--t-dim); }
 .trinity-check-result[data-tone="ok"] > span { color: var(--t-ok); }
 .trinity-check-result[data-tone="warn"] > span { color: var(--t-warn); }
+.trinity-check-result[data-tone="error"] > span { color: var(--t-err); }
+
+/* Disabled and unavailable controls read as inactive in every host theme. */
+.trinity-page button:disabled,
+.trinity-page [aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.trinity-page button:disabled:hover { color: inherit; background: transparent; }
 .trinity-check-result strong { display: block; color: inherit; font-size: 10px; }
 .trinity-check-result p { margin-top: 2px !important; color: var(--t-faint); font-size: 9.5px; line-height: 1.45; }
 .trinity-check-result code { color: var(--t-gold-soft); font-size: 9px; }

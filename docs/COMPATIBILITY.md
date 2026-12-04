@@ -344,6 +344,11 @@ Steam Deck and Proton were not tested.
 4. Add a native EmblemWeave adapter that calls `nxp_get_plugin` directly.
 5. Exercise a Quicksave and a Turn Control action in gameplay after backing up saves; do not infer it from initialization.
 6. Re-test the panel path when fefw-recomp ships API 4.
+7. Expose `nxp.input` / `nxp.capture` from a native host adapter, then test a hold
+   across plugin init failure, shutdown and a second plugin's request. The ABI,
+   host-side ownership rule and capture queue are tested (`host_input_ownership`,
+   `host_capture_requests`, `nxp_abi_layout`); no shipped host advertises either
+   interface yet, so no runtime or gameplay claim is made for them.
 
 ## 8. Reporting rule
 
