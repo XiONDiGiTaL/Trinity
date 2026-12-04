@@ -125,6 +125,27 @@ if(TRINITY_BUILD_TESTS)
                 "$<TARGET_FILE:registry_consumer_example>")
     endif()
 
+    # Appended-to-v1 ABI checks and the two host-side services. They need no
+    # host runtime: the rules are the part a host applies around its own input
+    # gate and renderer.
+    add_executable(nxp_abi_test tests/nxp_abi_test.cpp)
+    target_include_directories(nxp_abi_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME nxp_abi_layout COMMAND nxp_abi_test)
+
+    add_executable(host_input_test tests/input_owner_test.cpp hosts/input/input_owner.cpp)
+    target_include_directories(host_input_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/hosts/input")
+    target_link_libraries(host_input_test PRIVATE Threads::Threads)
+    add_test(NAME host_input_ownership COMMAND host_input_test)
+
+    add_executable(host_capture_test tests/capture_queue_test.cpp hosts/capture/capture_queue.cpp)
+    target_include_directories(host_capture_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/hosts/capture")
+    target_link_libraries(host_capture_test PRIVATE Threads::Threads)
+    add_test(NAME host_capture_requests COMMAND host_capture_test)
+
     add_executable(nxp_host_test tests/nxp_host_test.cpp)
     target_include_directories(nxp_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_compile_definitions(nxp_host_test PRIVATE _CRT_SECURE_NO_WARNINGS)
