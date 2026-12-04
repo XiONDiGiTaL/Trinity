@@ -151,6 +151,7 @@ The practical guide, including version checks, update handling, error messages a
 | [Launcher drop-in module](integrations/launcher-plugins/README.md) | Prepared Rust discovery/staging code and host hookup for root or `plugins/` packages. |
 | [Compatibility matrix](docs/COMPATIBILITY.md) | Exact host and platform status with evidence levels. |
 | [Architecture](docs/ARCHITECTURE.md) | Layers, lifecycle, threading and the launcher/runtime split. |
+| [Rendering hook research](docs/RENDERING.md) | What the hosts can offer, candidate designs and trade-offs; research only, no API. |
 | [NXP ABI guide](docs/NXP.md) | The public plugin contract, interfaces and rules for native adapters. |
 | [Plugin interface registry](docs/REGISTRY.md) | `trinity.registry`: publishing, lookup, early initialization, pointer lifetime, discovery, panel diagnostics and complete C examples. |
 | [Prefix specification](docs/PREFIXES.md) | The shared namespace registry, third-party provider policy and its relationship to fefw-recomp issue #165. |
