@@ -117,7 +117,93 @@ plugin only what it needs to cooperate: renderer identity, frame timing, and a
 It does not give a mod a portable way to add an effect, and it interacts badly
 with HDR and frame generation, which an injector also has to understand.
 
-## 4. Recommendation
+## 4. Responsibilities: host or Trinity
+
+Any design that survives this research has to split work the same way the rest of
+NXP does: Trinity defines and versions the contract, the host does everything
+that touches the device.
+
+| Responsibility | Owner | Why |
+| --- | --- | --- |
+| Interface text, version, table size, ABI checks | Trinity (`include/nxp/nxp.h`) | One definition three hosts compile against |
+| Forwarding the name from a native bridge to the runtime | Trinity adapter (`hosts/compat/`), when it has the table | The adapter must never answer for a capability it cannot serve |
+| Swapchain, in-flight frames, fences, command buffers | Host | Device state cannot cross a C ABI safely |
+| MSAA resolve, depth downsampling, HDR→SDR for captures | Host | Renderer details that differ per host and per config |
+| Compiling shaders, validating bindings, catching device loss | Host | A plugin must not be able to break presentation |
+| Passing images to a plugin | Host, only through an abstracted form the design defines | No `VkImage`, `VkDevice`, queue or handle from a specific backend |
+| Enabling, disabling and ordering effects | Host, with plugin intent expressed as data | A plugin cannot own a hook point it might not get back |
+| Per-frame allocation, texture upload, resource lifetime | Host | Anything surviving a plugin unload is the host's to free |
+| Persisting a plugin's effect settings | `nxp.settings`, not the render interface | Already has a tested storage contract |
+| Deciding that an interface exists at all | Trinity, after two hosts agree | The reason this is research and not an ABI |
+
+Two rules follow from the table and constrain every candidate design:
+
+1. **No backend type in a shared table.** The hosts are Vulkan today, which makes
+   this a maintainability rule rather than a portability one: a `VkImage` member
+   would make every future host all-or-nothing, including a Linux host on the same
+   renderer.
+2. **No plugin-owned GPU resource.** If a plugin can allocate a texture the host
+   samples, the host has to free it when that plugin unloads or crashes, and the
+   ABI has to say how. Host-owned resources avoid the question entirely.
+
+## 5. Ordering, enable/disable and cleanup
+
+These are the parts a callback alone does not answer, and the ones most likely to
+be got wrong silently:
+
+- **Ordering.** Effects run in a host-defined order — registration order within a
+  named pass point, with the host's own overlay always last. A plugin cannot ask
+  to run after the overlay or after another plugin; if that is ever needed, the
+  host adds more pass points rather than letting plugins sort themselves.
+- **Enable/disable.** Toggling an effect must be a host-side state change that
+  skips recording its pass, not a resource teardown per frame. Disabling is how a
+  slow effect degrades: the host measures the pass and turns it off rather than
+  dropping frames.
+- **Failure.** A plugin effect that throws, returns an error or produces an
+  invalid command is disabled for the rest of the session and logged once; the
+  frame presents without it. Presentation is never conditional on a plugin.
+- **Cleanup.** Effects are released on plugin shutdown, on unload, on game exit
+  and on device loss. Because the host owns every resource, cleanup is a host
+  operation with no plugin participation required — the same rule `nxp.input`
+  already follows for a hold a plugin forgets to release.
+- **Persistence.** Which effects are on is host settings, not plugin state; a
+  plugin that wants its choice remembered stores it through `nxp.settings`.
+
+## 6. Backends and future hosts
+
+- The ABI is C and versioned; a host that renders with something other than
+  Vulkan must be able to implement the same semantics, so the interface may talk
+  about *passes*, *formats* and *budgets*, never about a device or a queue.
+- A future host that cannot provide depth still implements the colour path; depth
+  is an optional member the way `nxp.input`'s readers are.
+- Texture exchange between devices (design B) is backend-specific by nature. If a
+  host wants it, it belongs in a host-specific interface outside the shared set,
+  which is exactly the escape hatch `nxp.render.experimental` in section 8 gives.
+- A host that only implements capture (which all three do today) is not required
+  to implement a render hook. The two remain separate names.
+
+## 7. Unresolved questions
+
+1. **Generated frames.** fefw-recomp can interpolate frames (frame generation).
+   Does a render effect run on the real frame, the generated one, or both? Capture
+   currently takes whatever was presented, which may be generated.
+2. **HDR.** Effects may want linear HDR; captures are mapped to SDR. One pass
+   point cannot be both, so the design needs either two points or a declared
+   colour space per point.
+3. **Depth at frame end.** Format, sample count and whether the depth image is
+   still bound when the overlay runs differ per renderer and are unmeasured.
+4. **Cost budget.** What the host does when an effect exceeds its budget is
+   decided (disable), but the budget itself is not: milliseconds, a share of the
+   frame, or a user setting.
+5. **Write access.** Every candidate so far lets a plugin read the frame; whether
+   an effect may replace it (and what the overlay then draws on) is open.
+6. **Verification without a window.** Capture and input can be tested headless.
+   A render effect cannot, so the acceptance test for `nxp.render` v1 has to
+   include one host window run per host.
+7. **Naming and version.** `nxp.render` v1 is a placeholder; the name should not
+   be reserved in `nxp.h` until the design above is settled.
+
+## 8. Recommendation
 
 Keep researching; do not finalise. The concrete next steps, in order:
 
@@ -139,7 +225,7 @@ host may implement and that no plugin may depend on. It must never be documented
 as stable, and removing it later must not break a plugin that checks
 `get_interface` correctly.
 
-## 5. Explicit non-goals for now
+## 9. Explicit non-goals for now
 
 - No GPU handles, Vulkan types or shader modules in `nxp.h`.
 - No effect list or parameter schema; those belong to the design that wins.

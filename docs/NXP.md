@@ -242,6 +242,20 @@ for the file. `status(id)` returns `NXP_CAPTURE_PENDING`, `NXP_CAPTURE_WRITTEN`,
 from pending to written or failed exactly once; a host keeps at least the 32
 most recent ids.
 
+The completion contract a host follows, in order:
+
+1. `request_png` validates the path and takes an id. It returns before any pixel
+   is read, so the game and render threads are never blocked by encoding.
+2. The host records the request against its renderer and serves it from the next
+   presented frame it can read back. A host with one screenshot slot serializes
+   requests rather than dropping them.
+3. The host encodes PNG and writes the file on its own thread, then marks the id
+   `NXP_CAPTURE_WRITTEN`. The file exists before that state is visible: a plugin
+   that sees `WRITTEN` can open the path without a retry loop.
+4. A read-back failure, a full disk, a rejected write or stopping play marks the
+   id `NXP_CAPTURE_FAILED`; it never stays pending and is never marked twice.
+5. The id stays queryable after completion (at least the 32 most recent).
+
 Path rules (`hosts/capture/capture_queue.cpp`): UTF-8, at most 4096 bytes, no
 control characters, no `..` component, and a `.png` suffix (case-insensitive).
 A host may require an absolute path or resolve a bare name into its own
