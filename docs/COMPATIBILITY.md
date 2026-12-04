@@ -347,8 +347,10 @@ Steam Deck and Proton were not tested.
 7. Expose `nxp.input` / `nxp.capture` from a native host adapter, then test a hold
    across plugin init failure, shutdown and a second plugin's request. The ABI,
    host-side ownership rule and capture queue are tested (`host_input_ownership`,
-   `host_capture_requests`, `nxp_abi_layout`); no shipped host advertises either
-   interface yet, so no runtime or gameplay claim is made for them.
+   `host_capture_requests`, `nxp_abi_layout`, and the example plugin in
+   `nxp_input_host_test` and `nxp_no_optional_host_test`); the EmblemWeave development runtime answers both names
+   through `nxmod::interfaces()`, but no run has held input or captured a frame in
+   gameplay, so no gameplay claim is made for them.
 
 ## 8. Reporting rule
 

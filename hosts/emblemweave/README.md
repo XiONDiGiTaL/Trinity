@@ -2,7 +2,15 @@
 
 ## Current state
 
-The compatibility adapter loads in the EmblemWeave development runtime (`nxmod-api-4`). The Trinity Core panel registers under the host's Mods surface. This is the only host with runtime evidence.
+The compatibility adapter loads in the EmblemWeave development runtime. The Trinity Core panel registers under the host's Mods surface. This is the only host with runtime evidence.
+
+The development runtime reports `NXMOD_API_VERSION` 6 and registers the optional `nxp.input` and `nxp.capture` interfaces in `nxmod::interfaces()`, so a plugin that discovers them through `get_interface` finds them on that host, not through the compatibility adapter.
+
+- **`nxp.input`** — `hold` sets the runtime's own input ownership, and `Overlay::blocks_game()` (the single gate the play layer already asks before it hands pad, keyboard or mouse button input to the game) returns true while a hold is active. Play mode calls `release_all` when it stops, so a hold cannot outlive a game session. The optional `mouse_delta`, `pad` and `key_down` readers are published only when the runtime has the device state to answer them.
+- **`nxp.capture`** — answered only while a renderer is bound: the interface writes the presented frame as PNG through the renderer's existing screenshot path, which now carries a request id and a `status` that moves pending → written or failed exactly once. A headless or launcher-only process has no renderer, so it returns `NULL` for the name; a plugin should ask again when play starts.
+- **`game_language`** — the runtime knows the configured language, so a native adapter can fill `NxpHostInfoApi.game_language` with one of the `NXP_LANGUAGE_*` tags. The compatibility adapter cannot and reports `NULL`.
+
+This is code state, not a gameplay claim: no run has yet held input or captured a frame during play with a plugin, and the interfaces are not in the installed 0.1.46 release.
 
 The installed `%APPDATA%\EmblemWeave\play\fefw.exe` from 15 November 2026 is older and lacks the code-mod loader. A release build must include the newer runtime before players can use plugins.
 
@@ -21,7 +29,7 @@ The native adapter belongs in the EmblemWeave runtime, not in this repository. I
 5. Implement `nxp.settings` with a stable per-plugin data directory.
 6. Implement `nxp.files` scoped to that directory.
 7. Implement `nxp.frame` over the existing frame hook.
-8. Keep `NXMOD_API_VERSION` at 4 until a separate, agreed change.
+8. Report the runtime's real `NXMOD_API_VERSION` (6 in the development runtime, which is also where `get_interface` appears); do not claim a version the loaded runtime does not report.
 9. Add loader tests for NXP-only, legacy-only and dual-entry plugins.
 10. Record the exact runtime version and test level in `docs/COMPATIBILITY.md`.
 
