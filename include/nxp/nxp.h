@@ -285,6 +285,34 @@ typedef struct NxpCaptureApi {
 
 #define NXP_CAPTURE_API_V1_SIZE (offsetof(NxpCaptureApi, status) + sizeof(int (*)(uint32_t)))
 
+/* ---- game language values ----------------------------------------------- */
+
+/* The canonical BCP-47 tags NxpHostInfoApi.game_language may carry. They cover
+ * the languages a Nintendo title can be launched with (the nn::settings
+ * language order the reference runtimes read through nn::oe), so a host that has
+ * a numeric console language maps it to one of these instead of inventing a
+ * spelling. Tags compare case-insensitively; a host may return NULL or an empty
+ * string when it does not know the language, and a plugin must then use its own
+ * default. */
+#define NXP_LANGUAGE_JA_JP "ja-JP"   /* Japanese */
+#define NXP_LANGUAGE_EN_US "en-US"   /* AmericanEnglish */
+#define NXP_LANGUAGE_FR_FR "fr-FR"   /* French */
+#define NXP_LANGUAGE_DE_DE "de-DE"   /* German */
+#define NXP_LANGUAGE_IT_IT "it-IT"   /* Italian */
+#define NXP_LANGUAGE_ES_ES "es-ES"   /* Spanish */
+#define NXP_LANGUAGE_ZH_CN "zh-CN"   /* Chinese */
+#define NXP_LANGUAGE_KO_KR "ko-KR"   /* Korean */
+#define NXP_LANGUAGE_NL_NL "nl-NL"   /* Dutch */
+#define NXP_LANGUAGE_PT_PT "pt-PT"   /* Portuguese */
+#define NXP_LANGUAGE_RU_RU "ru-RU"   /* Russian */
+#define NXP_LANGUAGE_ZH_TW "zh-TW"   /* Taiwanese */
+#define NXP_LANGUAGE_EN_GB "en-GB"   /* BritishEnglish */
+#define NXP_LANGUAGE_FR_CA "fr-CA"   /* CanadianFrench */
+#define NXP_LANGUAGE_ES_419 "es-419" /* LatinAmericanSpanish */
+#define NXP_LANGUAGE_ZH_HANS "zh-Hans" /* SimplifiedChinese */
+#define NXP_LANGUAGE_ZH_HANT "zh-Hant" /* TraditionalChinese */
+#define NXP_LANGUAGE_PT_BR "pt-BR"   /* BrazilianPortuguese */
+
 /* ---- nxp.host, version 1 ------------------------------------------------ */
 
 /* The host identity as a versioned interface, for plugins that prefer one
@@ -376,6 +404,31 @@ static inline int nxp_host_has(const NxpHostApi* host, uint32_t capability) {
 static inline const void* nxp_get_interface(const NxpHostApi* host, const char* name, uint32_t version) {
     if (!host || !host->get_interface || !name) return NULL;
     return host->get_interface(host, name, version);
+}
+
+/* 1 when `tag` is one of the canonical NXP_LANGUAGE_* tags, compared without
+ * regard to case. NULL, an empty string and any other tag return 0: a plugin
+ * must then fall back to its own default instead of guessing at the text. */
+static inline int nxp_language_known(const char* tag) {
+    static const char* const known[] = {
+        NXP_LANGUAGE_JA_JP, NXP_LANGUAGE_EN_US, NXP_LANGUAGE_FR_FR, NXP_LANGUAGE_DE_DE, NXP_LANGUAGE_IT_IT,
+        NXP_LANGUAGE_ES_ES, NXP_LANGUAGE_ZH_CN, NXP_LANGUAGE_KO_KR, NXP_LANGUAGE_NL_NL, NXP_LANGUAGE_PT_PT,
+        NXP_LANGUAGE_RU_RU, NXP_LANGUAGE_ZH_TW, NXP_LANGUAGE_EN_GB, NXP_LANGUAGE_FR_CA, NXP_LANGUAGE_ES_419,
+        NXP_LANGUAGE_ZH_HANS, NXP_LANGUAGE_ZH_HANT, NXP_LANGUAGE_PT_BR,
+    };
+    if (!tag || !*tag) return 0;
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
+        size_t n = 0;
+        for (;; ++n) {
+            unsigned char a = (unsigned char)tag[n];
+            unsigned char b = (unsigned char)known[i][n];
+            if (a >= 'A' && a <= 'Z') a = (unsigned char)(a + ('a' - 'A'));
+            if (b >= 'A' && b <= 'Z') b = (unsigned char)(b + ('a' - 'A'));
+            if (a != b) break;
+            if (!a) return 1;
+        }
+    }
+    return 0;
 }
 
 #ifdef __cplusplus

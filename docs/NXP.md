@@ -113,11 +113,46 @@ pointers are host-owned and stay valid for the process lifetime.
 same way `NxpPluginDesc.early` was appended: a reader must check
 `size >= NXP_HOST_INFO_API_V1_LANGUAGE_SIZE` before touching it, and a host that
 does not know the language publishes the shorter size or leaves the member
-`NULL`. The value is the language the **game** is configured to use, as a
-BCP-47 tag (`en-US`, `ja-JP`), never the operating system locale; the OS locale
-can differ and is not what the game's UI and text use. A plugin that gets
-`NULL`, an empty string or an unknown tag must fall back to its own default and
-must not change host behaviour because of it.
+`NULL`. The value is the language the **game** is configured to use — never the
+operating system locale, which can differ and is not what the game's own text
+uses.
+
+Supported values are the canonical tags in `nxp.h`, one per language a
+Nintendo title can be launched with. That is the set the reference runtimes
+already read: fefw-recomp's `nxrt::Language` follows the `nn::settings` order
+(`services.h`), and the launcher's `system.language` is reported to the runtime
+through `nn::oe`. A host with a numeric console language maps it instead of
+formatting its own spelling.
+
+| Tag | Nintendo language | Tag | Nintendo language |
+| --- | --- | --- | --- |
+| `ja-JP` | Japanese | `zh-TW` | Taiwanese |
+| `en-US` | AmericanEnglish | `en-GB` | BritishEnglish |
+| `fr-FR` | French | `fr-CA` | CanadianFrench |
+| `de-DE` | German | `es-419` | LatinAmericanSpanish |
+| `it-IT` | Italian | `zh-Hans` | SimplifiedChinese |
+| `es-ES` | Spanish | `zh-Hant` | TraditionalChinese |
+| `zh-CN` | Chinese | `pt-BR` | BrazilianPortuguese |
+| `ko-KR` | Korean | `nl-NL` | Dutch |
+| `pt-PT` | Portuguese | `ru-RU` | Russian |
+
+Comparison is case-insensitive (`en-us` is `en-US`), per BCP-47. `nxp_language_known()`
+returns 1 for exactly these tags and 0 for `NULL`, an empty string and anything
+else, so a plugin has one portable check.
+
+Fallback, in order: the tag the host reports; otherwise the plugin's own
+default. A host never substitutes the OS locale for an unknown game language,
+and a plugin must not either — a German Windows install running the game in
+English is normal. Because the member is append-only, a host built before this
+field existed stays valid: it publishes `NXP_HOST_INFO_API_V1_SIZE`, readers see
+the short size and take the default path. `NXP_CAP_GAME_LANGUAGE` is advisory and
+must not be the only check; a host may know the language and leave the bit clear
+while older builds catch up.
+
+**Host status.** The compatibility adapter reports `NULL` (unknown): `NxModApi`
+has no language member, and reading a config file or the OS locale on the
+runtime's behalf would be a guess. A native adapter fills the field from its own
+`nn::oe` value.
 
 ## 4.1 `nxp.input` (optional)
 

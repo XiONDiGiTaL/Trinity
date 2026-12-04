@@ -59,6 +59,26 @@ int main() {
     info.size = NXP_HOST_INFO_API_V1_SIZE;
     expect(info.size < NXP_HOST_INFO_API_V1_LANGUAGE_SIZE, "an older host publishes the shorter size");
 
+    // The canonical set is closed: every Nintendo language has a tag, case does
+    // not matter, and anything else falls back to the plugin's own default.
+    expect(nxp_language_known(NXP_LANGUAGE_JA_JP) && nxp_language_known(NXP_LANGUAGE_EN_US) &&
+               nxp_language_known(NXP_LANGUAGE_FR_FR) && nxp_language_known(NXP_LANGUAGE_DE_DE) &&
+               nxp_language_known(NXP_LANGUAGE_IT_IT) && nxp_language_known(NXP_LANGUAGE_ES_ES) &&
+               nxp_language_known(NXP_LANGUAGE_ZH_CN) && nxp_language_known(NXP_LANGUAGE_KO_KR) &&
+               nxp_language_known(NXP_LANGUAGE_NL_NL) && nxp_language_known(NXP_LANGUAGE_PT_PT) &&
+               nxp_language_known(NXP_LANGUAGE_RU_RU) && nxp_language_known(NXP_LANGUAGE_ZH_TW) &&
+               nxp_language_known(NXP_LANGUAGE_EN_GB) && nxp_language_known(NXP_LANGUAGE_FR_CA) &&
+               nxp_language_known(NXP_LANGUAGE_ES_419) && nxp_language_known(NXP_LANGUAGE_ZH_HANS) &&
+               nxp_language_known(NXP_LANGUAGE_ZH_HANT) && nxp_language_known(NXP_LANGUAGE_PT_BR),
+           "every canonical language tag is accepted");
+    expect(nxp_language_known("en-us") && nxp_language_known("ZH-hant"), "tags compare case-insensitively");
+    expect(!nxp_language_known(nullptr), "a NULL language is unknown");
+    expect(!nxp_language_known(""), "an empty language is unknown");
+    expect(!nxp_language_known("en"), "a bare language is not a game language");
+    expect(!nxp_language_known("en-UX"), "an unlisted tag is unknown, not a prefix match");
+    expect(!nxp_language_known("en-US "), "a trailing space is not trimmed");
+    expect(std::strcmp(NXP_LANGUAGE_ES_419, "es-419") == 0, "the Latin American Spanish tag keeps its region subtag");
+
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;
