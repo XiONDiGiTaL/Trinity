@@ -209,11 +209,21 @@ axes and returns 1 when a pad is connected. `key_down` reports a held key by SDL
 scancode. A host without controller support leaves `pad` null rather than
 returning zeros, so a plugin can tell "no pad" from "unsupported".
 
-**Host status.** No shipped host exposes `nxp.input` yet. The compatibility
-adapter deliberately omits it: `NxModApi` has no input routing to gate, and a
-hold that returned 1 without stopping game input would be a false claim. The
-service in `hosts/input/` is the tested rule set a host adopts when it wires the
-interface into its own gate.
+**Host status.** EmblemWeave's runtime serves `nxp.input` (NxModApi v6, `nxmod::interfaces()`):
+its hold closes `Overlay::blocks_game()`, which is the one gate the play layer already
+asks before it hands pad, keyboard or mouse button input to the game, and play mode
+calls `release_all` when it stops, so a hold cannot outlive the game session. The
+compatibility adapter forwards the name to a v6 native host that implements it and
+keeps it absent below v6 or when the host has none: the adapter itself has no input
+routing to gate, and a hold that returned 1 without stopping game input would be a
+false claim. The service in `hosts/input/` is the tested rule set a host adopts when
+it wires the interface into its own gate.
+
+One limit worth knowing: the gate stops pad, keyboard and mouse **button** input, and
+opens an in-flight hold by releasing the relative mouse capture, which stops new aim
+motion. Motion the player produced in the frame before the hold can still reach the
+camera on the next input tick. No shipped host verifies live gameplay for this yet
+(the NxpInputTest plugin exists for that run).
 
 ## 4.2 `nxp.capture` (optional)
 
@@ -245,8 +255,17 @@ asynchronously and encode PNG themselves (`Renderer::request_screenshot` in
 EmblemWeave and fefw-recomp, the same renderer path in ObeliskChamber's
 `fefw_rt.dll`), but that path has one path slot and no request id. The queue in
 `hosts/capture/` adds exactly the missing id and status bookkeeping around it.
-The compatibility adapter omits the interface because it runs inside the plugin
-DLL and has no renderer access; a host wires it to its own capture callback.
+
+EmblemWeave's runtime serves `nxp.capture` for the duration of play mode: the
+interface is advertised only while a renderer is bound, so a plugin should look it
+up when play starts and treat NULL at load time as "ask again later", not as "never".
+Requests are serialized through the renderer's single screenshot slot. A request the
+host cannot serve — a game screenshot already in flight, a frame that cannot be read
+back, a failed PNG write — is reported `NXP_CAPTURE_FAILED` with its id rather than
+left pending, and stopping play fails everything still outstanding, including
+requests that had not reached the renderer yet. The adapter omits the interface
+itself because it runs inside the plugin DLL and has no renderer access; it forwards
+the name to a v6 native host that has one.
 
 `nxp.nxmod` v1 is the host's existing `NxModApi`, not a new table. Its first two
 fields are `version` and `size` (the legacy order), so include
