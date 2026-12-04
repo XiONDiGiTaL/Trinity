@@ -83,6 +83,20 @@ if(TRINITY_BUILD_RUNTIME_PROBE)
 endif()
 
 if(TRINITY_BUILD_DEMO)
+    add_library(nxp_input_test SHARED
+        examples/nxp_input_test/nxp_input_test.cpp
+        src/registry_client.cpp
+        hosts/compat/nxmod_adapter.cpp)
+    target_include_directories(nxp_input_test PRIVATE ${TRINITY_HOST_INCLUDES})
+    target_compile_definitions(nxp_input_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    set_target_properties(nxp_input_test PROPERTIES
+        OUTPUT_NAME "NxpInputTest")
+    if(WIN32)
+        set_target_properties(nxp_input_test PROPERTIES PREFIX "")
+    else()
+        set_target_properties(nxp_input_test PROPERTIES PREFIX "lib")
+    endif()
+
     add_library(nxp_demo SHARED
         examples/hello_panel/hello_panel.cpp
         src/registry_client.cpp

@@ -53,6 +53,11 @@ struct MockState {
     bool toggle_checkbox = false;
     bool toggle_slider = false;
     bool press_reset = false;
+    // optional nxp.input / nxp.capture stubs (mode nxpinputtest)
+    bool input_stub = false, capture_stub = false;
+    int hold_calls = 0, release_calls = 0, capture_requests = 0;
+    std::string hold_id, capture_path;
+    uint32_t capture_id = 7;
 } g;
 
 void host_log(const NxpHostApi*, int level, const char* message) {
@@ -157,12 +162,22 @@ NxpSettingsApi g_settings{};
 NxpFileApi g_files{};
 NxpFrameApi g_frame{};
 
+int input_hold(const char* id);
+void input_release(const char* id);
+uint32_t capture_request(const char* path);
+int capture_status(uint32_t id);
+
+NxpInputApi g_input = {sizeof(NxpInputApi), 1, &input_hold, &input_release, nullptr, nullptr, nullptr};
+NxpCaptureApi g_capture = {sizeof(NxpCaptureApi), 1, &capture_request, &capture_status};
+
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
     if (!name || version > 1) return nullptr;
     if (std::strcmp(name, NXP_INTERFACE_UI) == 0) return &g_ui;
     if (std::strcmp(name, NXP_INTERFACE_SETTINGS) == 0) return &g_settings;
     if (std::strcmp(name, NXP_INTERFACE_FILES) == 0) return &g_files;
     if (std::strcmp(name, NXP_INTERFACE_FRAME) == 0) return &g_frame;
+    if (g.input_stub && std::strcmp(name, NXP_INTERFACE_INPUT) == 0) return &g_input;
+    if (g.capture_stub && std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0) return &g_capture;
     return nullptr;
 }
 
@@ -171,6 +186,22 @@ int frame_on(NxpFrameFn fn, void* user) {
     g.frame_user = user;
     return 1;
 }
+
+int input_hold(const char* id) {
+    ++g.hold_calls;
+    g.hold_id = id ? id : "";
+    return 1;
+}
+
+void input_release(const char*) { ++g.release_calls; }
+
+uint32_t capture_request(const char* path) {
+    ++g.capture_requests;
+    g.capture_path = path ? path : "";
+    return g.capture_id;
+}
+
+int capture_status(uint32_t id) { return id == g.capture_id ? NXP_CAPTURE_WRITTEN : NXP_CAPTURE_UNKNOWN; }
 
 bool contains(const std::string& haystack, const char* needle) {
     return haystack.find(needle) != std::string::npos;
@@ -208,7 +239,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string mode = argc == 3 ? argv[2] : "trinity";
-    if (mode != "trinity" && mode != "demo") {
+    if (mode != "trinity" && mode != "demo" && mode != "nxpinputtest") {
         std::fprintf(stderr, "unknown mode: %s\n", mode.c_str());
         return 2;
     }
@@ -248,6 +279,10 @@ int main(int argc, char** argv) {
     host.plugin_dir = ".";
     host.capabilities = NXP_CAP_HOST_INFO | NXP_CAP_LOG | NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS |
                         NXP_CAP_SETTINGS | NXP_CAP_FILES | NXP_CAP_FRAME;
+    if (mode == "nxpinputtest") {
+        g.input_stub = g.capture_stub = true;
+        host.capabilities |= NXP_CAP_INPUT | NXP_CAP_CAPTURE;
+    }
     host.log = &host_log;
     host.get_interface = &host_get_interface;
 
@@ -260,6 +295,23 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "discovery, panel or frame registration failed\n");
         close_module(module);
         return 1;
+    }
+    if (mode == "nxpinputtest") {
+        // Drive the plugin's automatic cycle with a mock host: hold at frame 300, capture 60 frames later, release at 600.
+        for (int i = 0; i < 700; ++i) g.frame(g.frame_user);
+        desc->shutdown();
+        const bool path_ok = g.capture_path.size() > 4 && g.capture_path.compare(g.capture_path.size() - 4, 4, ".png") == 0;
+        const bool ok = g.hold_calls == 1 && g.release_calls == 1 && g.capture_requests == 1 && path_ok &&
+                        g.hold_id == "org.xion.trinity.nxpinputtest";
+        std::printf("    holds %d, releases %d, captures %d, path %s\n", g.hold_calls, g.release_calls, g.capture_requests,
+                    g.capture_path.c_str());
+        close_module(module);
+        if (!ok) {
+            std::fprintf(stderr, "the input/capture test plugin did not hold, capture and release exactly once\n");
+            return 1;
+        }
+        std::printf("PASS: nxp.input hold, nxp.capture request and release\n");
+        return 0;
     }
     if (!any_log_contains("panel registered")) {
         std::fprintf(stderr, "the plugin did not report panel registration\n");
