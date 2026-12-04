@@ -172,6 +172,12 @@ if(TRINITY_BUILD_TESTS)
     if(TRINITY_BUILD_DEMO)
         add_test(NAME hello_panel_host_test
             COMMAND nxp_host_test "$<TARGET_FILE:nxp_demo>" demo)
+        # The issue #2 example plugin: a mock host with nxp.input and nxp.capture
+        # tables drives its automatic cycle (hold, capture, release).
+        add_test(NAME nxp_input_host_test
+            COMMAND nxp_host_test "$<TARGET_FILE:nxp_input_test>" nxpinputtest)
+        add_test(NAME nxp_no_optional_host_test
+            COMMAND nxp_host_test "$<TARGET_FILE:nxp_input_test>" nxpinputnone)
     endif()
 
     # Linux discovery uses dlopen(RTLD_NOLOAD); this test interposes dlopen to

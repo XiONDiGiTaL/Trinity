@@ -239,7 +239,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string mode = argc == 3 ? argv[2] : "trinity";
-    if (mode != "trinity" && mode != "demo" && mode != "nxpinputtest") {
+    if (mode != "trinity" && mode != "demo" && mode != "nxpinputtest" && mode != "nxpinputnone") {
         std::fprintf(stderr, "unknown mode: %s\n", mode.c_str());
         return 2;
     }
@@ -311,6 +311,23 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::printf("PASS: nxp.input hold, nxp.capture request and release\n");
+        return 0;
+    }
+    if (mode == "nxpinputnone") {
+        // The same plugin on a host with neither interface: it must still load,
+        // keep its panel and frame hook, say what is missing once, and never call
+        // a table it was not given.
+        for (int i = 0; i < 700; ++i) g.frame(g.frame_user);
+        desc->shutdown();
+        const bool warned = any_log_contains("no nxp.input") && any_log_contains("no nxp.capture");
+        const bool untouched = g.hold_calls == 0 && g.release_calls == 0 && g.capture_requests == 0;
+        close_module(module);
+        if (!warned || !untouched) {
+            std::fprintf(stderr, "without the interfaces the plugin warned=%d and called nothing=%d", warned ? 1 : 0,
+                         untouched ? 1 : 0);
+            return 1;
+        }
+        std::printf("PASS: a host without nxp.input or nxp.capture still loads the plugin\n");
         return 0;
     }
     if (!any_log_contains("panel registered")) {
