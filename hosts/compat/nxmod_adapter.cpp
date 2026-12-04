@@ -350,9 +350,11 @@ void build_host(NxpHostApi* host) {
     host->log = &host_log;
     host->get_interface = &host_get_interface;
 
+    // game_language stays NULL: NxModApi reports no game language, so the adapter
+    // says it does not know instead of guessing from the OS locale.
     g_host_info = {sizeof(NxpHostInfoApi), 1, g_api->version, NXP_ABI_VERSION,
                    host->host_id, host->host_name, host->host_version,
-                   host->capabilities};
+                   host->capabilities, nullptr};
 
     if (g_settings_available) load_settings();
 }

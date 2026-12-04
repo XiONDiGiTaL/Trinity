@@ -98,6 +98,8 @@ Version 1 interfaces:
 | `nxp.frame` | `NxpFrameApi` | `on_frame` |
 | `nxp.host` | `NxpHostInfoApi` | host id, name, version, ABI version and capabilities |
 | `nxp.nxmod` | `NxModApi` (the host's exact table) | hooks, guest calls, memory, file edits and the v6 `get_interface` where present |
+| `nxp.input` | `NxpInputApi` | `hold`, `release`, and the optional `mouse_delta`, `pad`, `key_down` |
+| `nxp.capture` | `NxpCaptureApi` | `request_png`, `status` |
 | `trinity.registry` | `TrinityRegistryApi` | `provide`, `lookup`, `withdraw`, `list`, `generation`, `result_text`, `check_name`, `withdraw_provider` |
 
 `nxp.host` v1 is `NxpHostInfoApi`: `uint32_t size`, `uint32_t version`,
@@ -106,6 +108,110 @@ Version 1 interfaces:
 underlying `NxModApi` version, `0` when the host has none. Its v1 size is
 `NXP_HOST_INFO_API_V1_SIZE` (`offsetof(capabilities) + sizeof(uint32_t)`). The
 pointers are host-owned and stay valid for the process lifetime.
+
+`game_language` is appended after `capabilities` without a version bump, the
+same way `NxpPluginDesc.early` was appended: a reader must check
+`size >= NXP_HOST_INFO_API_V1_LANGUAGE_SIZE` before touching it, and a host that
+does not know the language publishes the shorter size or leaves the member
+`NULL`. The value is the language the **game** is configured to use, as a
+BCP-47 tag (`en-US`, `ja-JP`), never the operating system locale; the OS locale
+can differ and is not what the game's UI and text use. A plugin that gets
+`NULL`, an empty string or an unknown tag must fall back to its own default and
+must not change host behaviour because of it.
+
+## 4.1 `nxp.input` (optional)
+
+The host keeps ownership of input routing. `hold(plugin_id)` asks the host to
+stop delivering controller, keyboard and mouse input to the game and to serve
+the plugin instead; the host decides whether to grant it. `release(plugin_id)`
+gives it back.
+
+```c
+typedef struct NxpInputApi {
+    uint32_t size, version;
+    int (*hold)(const char* plugin_id);
+    void (*release)(const char* plugin_id);
+    void (*mouse_delta)(float* dx, float* dy);
+    int (*pad)(uint32_t* buttons, int16_t axes[6]);
+    int (*key_down)(uint32_t sdl_scancode);
+} NxpInputApi;
+```
+
+The rules a host must apply, and the ones `hosts/input/input_owner.cpp`
+implements and tests:
+
+- **Exclusive.** One plugin owns input at a time. A second plugin's `hold`
+  returns 0; it does not queue, and it does not take input later by itself.
+- **Idempotent.** A repeated `hold` by the owner returns 1. One `release` ends
+  the hold even after repeated holds, so a dropped call cannot capture input
+  for the rest of the process.
+- **Not revocable by others.** `release` from a plugin that does not own input
+  does nothing. A plugin cannot release another plugin's hold, and a plugin
+  cannot `release` the host out of its own ownership.
+- **Validated ids.** The id is the plugin's own stable id (`NxpPluginDesc.id`),
+  1 to 96 bytes of `[A-Za-z0-9._-]`. A host that can bind the interface to the
+  module it loaded must reject a mismatched id instead of trusting the string;
+  the compat adapter cannot, which is one reason it does not expose this
+  interface.
+- **Recoverable.** The host releases every hold on shutdown, on a plugin's
+  failed init and on unload. The current runtimes never unload a plugin, so a
+  plugin is responsible for releasing input it no longer needs, and the host is
+  responsible for not leaving it captured after shutdown.
+- **Thread-safe.** `hold`, `release` and the host's own gate read may come from
+  the loader, the game thread and the panel thread. The owner is a mutex-guarded
+  value, not a set of flags.
+- **Not an SDL event filter.** All three hosts already have one input gate
+  (EmblemWeave and ObeliskChamber through their overlay's `handle_event` /
+  `blocks_game`, fefw-recomp through `overlay_visible` checks in `play.cpp`). A
+  filter would sit below that gate and could not be removed cleanly when the hold
+  ends; the gate is the correct place. None of the three installs an SDL event
+  filter today.
+
+The optional members are present only when the host fills them; check the table
+size and each pointer. `mouse_delta` returns and clears the movement accumulated
+since the previous call. `pad` fills SDL gamepad button bits and six SDL-order
+axes and returns 1 when a pad is connected. `key_down` reports a held key by SDL
+scancode. A host without controller support leaves `pad` null rather than
+returning zeros, so a plugin can tell "no pad" from "unsupported".
+
+**Host status.** No shipped host exposes `nxp.input` yet. The compatibility
+adapter deliberately omits it: `NxModApi` has no input routing to gate, and a
+hold that returned 1 without stopping game input would be a false claim. The
+service in `hosts/input/` is the tested rule set a host adopts when it wires the
+interface into its own gate.
+
+## 4.2 `nxp.capture` (optional)
+
+```c
+typedef struct NxpCaptureApi {
+    uint32_t size, version;
+    uint32_t (*request_png)(const char* utf8_path);
+    int (*status)(uint32_t id);
+} NxpCaptureApi;
+```
+
+`request_png` queues a write of the **presented** frame and returns a nonzero
+id, or 0 when the path is rejected or the host cannot capture. It never waits
+for the file. `status(id)` returns `NXP_CAPTURE_PENDING`, `NXP_CAPTURE_WRITTEN`,
+`NXP_CAPTURE_FAILED` or `NXP_CAPTURE_UNKNOWN`, and never blocks. A request moves
+from pending to written or failed exactly once; a host keeps at least the 32
+most recent ids.
+
+Path rules (`hosts/capture/capture_queue.cpp`): UTF-8, at most 4096 bytes, no
+control characters, no `..` component, and a `.png` suffix (case-insensitive).
+A host may require an absolute path or resolve a bare name into its own
+screenshots folder; it must document which. The host writes the file; the plugin
+never does. Capturing the presented frame, not the window, is what keeps the
+result identical to what the player sees, including overlays the host draws into
+the frame.
+
+**Host status.** All three hosts already capture the presented frame
+asynchronously and encode PNG themselves (`Renderer::request_screenshot` in
+EmblemWeave and fefw-recomp, the same renderer path in ObeliskChamber's
+`fefw_rt.dll`), but that path has one path slot and no request id. The queue in
+`hosts/capture/` adds exactly the missing id and status bookkeeping around it.
+The compatibility adapter omits the interface because it runs inside the plugin
+DLL and has no renderer access; a host wires it to its own capture callback.
 
 `nxp.nxmod` v1 is the host's existing `NxModApi`, not a new table. Its first two
 fields are `version` and `size` (the legacy order), so include
@@ -169,6 +275,9 @@ and images, and will be designed when a host provides them.
 | `NXP_CAP_FRAME` | A frame callback is available |
 | `NXP_CAP_REGISTRY` | The loaded Trinity module exposes a compatible registry |
 | `NXP_CAP_NXMOD` | `nxp.nxmod` returns the host's underlying `NxModApi` table |
+| `NXP_CAP_INPUT` | `nxp.input` can lend input to one plugin at a time |
+| `NXP_CAP_CAPTURE` | `nxp.capture` can write the presented frame to PNG |
+| `NXP_CAP_GAME_LANGUAGE` | `nxp.host` carries the game's configured language |
 
 `NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
 
@@ -187,6 +296,8 @@ A bit may be broader than a particular table version. Always check the table siz
 | `trinity.registry` | Any thread; internally locked, no provider callbacks |
 | `nxp.host` | Any thread; the returned table is process-lifetime and immutable |
 | `nxp.nxmod` | Follows the host `NxModApi` contract; `get_interface` any thread when version 6, allocation follows the host's allocator rules |
+| `nxp.input` | `hold` / `release` any thread; the optional readers on the game thread while the caller holds input |
+| `nxp.capture` | `request_png` / `status` any thread; the write completes on a host thread |
 
 A panel callback must not block or mutate game state. Queue that work for `nxp.frame`. The panel thread may read and write plugin-local state.
 
@@ -249,6 +360,13 @@ The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it 
 The path-derived host identity is not the only source of truth: `nxp.host` and the root `host_id` carry the same value from the adapter. A native host should fill both from its real identity. A plugin must still use capabilities and `get_interface` rather than branching on the host name.
 
 The adapter does not unload. It installs an `atexit` shutdown hook.
+
+The adapter does not expose `nxp.input` or `nxp.capture`. It runs inside the
+plugin DLL and receives only `NxModApi`, which has no input gate and no renderer
+handle; returning a table that could not stop game input or read a frame would be
+worse than returning `NULL`, because the plugin would believe the capability
+existed. A native adapter that owns the host's input path and renderer can expose
+both, using the services in `hosts/input/` and `hosts/capture/`.
 
 `tests/compat_adapter_test.cpp` links the adapter and a probe plugin into one
 executable and runs it with simulated API 3, 4, 5 and 6 tables. It checks that
@@ -325,7 +443,11 @@ The installed EmblemWeave play executable from 15 November 2026 lacks `nxmod_ini
 - exception containment by the host;
 - a Linux GUI game host (the Linux `.so` is loaded by the native harness, not a game);
 - package signing or a registry;
-- custom rendering.
+- custom rendering (effects are deferred until two hosts have a concrete
+  requirement; see issue #2);
+- a shipped host that exposes `nxp.input` or `nxp.capture`. The interfaces and
+  their host-side services are versioned and tested, but no launcher advertises
+  them yet, so a plugin must treat both as absent.
 
 These are roadmap items. A plugin that needs them is host-specific until an optional interface exists.
 

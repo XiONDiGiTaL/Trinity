@@ -41,6 +41,8 @@ extern "C" {
 #define NXP_INTERFACE_FRAME "nxp.frame"
 #define NXP_INTERFACE_HOST "nxp.host"
 #define NXP_INTERFACE_NXMOD "nxp.nxmod"
+#define NXP_INTERFACE_INPUT "nxp.input"
+#define NXP_INTERFACE_CAPTURE "nxp.capture"
 
 #define NXP_PLUGIN_ENTRY "nxp_get_plugin"
 
@@ -68,6 +70,15 @@ extern "C" {
 /* Appended: nxp.nxmod can return the host's legacy NxModApi table. The
  * interface is still discovered through get_interface, never assumed. */
 #define NXP_CAP_NXMOD (1u << 8)
+/* Appended: the host can lend the player's input to one plugin at a time.
+ * Advisory; get_interface("nxp.input") is authoritative. */
+#define NXP_CAP_INPUT (1u << 9)
+/* Appended: the host can write the presented frame to a PNG. Advisory;
+ * get_interface("nxp.capture") is authoritative. */
+#define NXP_CAP_CAPTURE (1u << 10)
+/* Appended: nxp.host carries the game's configured language. Advisory; a host
+ * that does not know the language leaves the member NULL and this bit clear. */
+#define NXP_CAP_GAME_LANGUAGE (1u << 11)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -202,6 +213,78 @@ typedef struct NxpFrameApi {
 
 #define NXP_FRAME_API_V1_SIZE (offsetof(NxpFrameApi, on_frame) + sizeof(int (*)(NxpFrameFn, void*)))
 
+/* ---- nxp.input, version 1 ----------------------------------------------- */
+
+/* The host keeps ownership of input routing. hold() asks it to stop delivering
+ * controller, keyboard and mouse input to the game and to serve this plugin
+ * instead; the host decides whether the request is granted.
+ *
+ * hold returns 1 when the caller owns input after the call (including when it
+ * already did), 0 when the request is refused. Ownership is exclusive per
+ * process: while one plugin holds input another plugin's hold returns 0. hold is
+ * idempotent and one release() releases it, so a plugin cannot capture input by
+ * calling hold twice. release() from a plugin that does not own input does
+ * nothing; one plugin can never release another's hold.
+ *
+ * plugin_id is the plugin's stable id (see NxpPluginDesc.id). A host that can
+ * bind the interface to the module it loaded should reject a mismatched id
+ * instead of trusting the argument.
+ *
+ * The host releases every hold when it shuts down, when the owning plugin's
+ * init fails, and when the plugin is unloaded. The current hosts never unload a
+ * plugin, so a plugin must release input it no longer needs; a host must not
+ * leave input captured because a plugin forgot.
+ *
+ * The optional members are only present when the host fills them; check the
+ * table size and each pointer. mouse_delta returns the movement accumulated
+ * since the last call and clears it. pad returns 1 and fills buttons (SDL
+ * gamepad button bits) and six axes (SDL stick and trigger order) when a pad is
+ * connected. key_down returns 1 while the key with that SDL scancode is held.
+ * All three return 0 when the host has no such input. */
+typedef struct NxpInputApi {
+    uint32_t size;
+    uint32_t version;
+    int (*hold)(const char* plugin_id);
+    void (*release)(const char* plugin_id);
+    /* Appended optional capabilities. */
+    void (*mouse_delta)(float* dx, float* dy);
+    int (*pad)(uint32_t* buttons, int16_t axes[6]);
+    int (*key_down)(uint32_t sdl_scancode);
+} NxpInputApi;
+
+/* The required part: hold and release. */
+#define NXP_INPUT_API_V1_CORE_SIZE (offsetof(NxpInputApi, release) + sizeof(void (*)(const char*)))
+#define NXP_INPUT_API_V1_SIZE (offsetof(NxpInputApi, key_down) + sizeof(int (*)(uint32_t)))
+
+/* ---- nxp.capture, version 1 --------------------------------------------- */
+
+/* Asynchronous capture of the frame the host presents, written as PNG by the
+ * host. request_png queues the request and returns a nonzero id, or 0 when the
+ * path is rejected or the host cannot capture. It never waits for the file.
+ *
+ * status(id) returns one of the NXP_CAPTURE_* values below and never blocks. A
+ * request moves from pending to written or failed exactly once; unknown ids and
+ * ids the host no longer remembers return NXP_CAPTURE_UNKNOWN. A host keeps at
+ * least the 32 most recent requests.
+ *
+ * The path is UTF-8. It must end in ".png" and may not contain ".." path
+ * components. A host may require an absolute path or resolve a bare name inside
+ * its own screenshots folder; that rule is part of its documented behaviour, not
+ * of this ABI. The host creates missing parent directories only when it says so. */
+#define NXP_CAPTURE_UNKNOWN 0
+#define NXP_CAPTURE_PENDING 1
+#define NXP_CAPTURE_WRITTEN 2
+#define NXP_CAPTURE_FAILED 3
+
+typedef struct NxpCaptureApi {
+    uint32_t size;
+    uint32_t version;
+    uint32_t (*request_png)(const char* utf8_path);
+    int (*status)(uint32_t id);
+} NxpCaptureApi;
+
+#define NXP_CAPTURE_API_V1_SIZE (offsetof(NxpCaptureApi, status) + sizeof(int (*)(uint32_t)))
+
 /* ---- nxp.host, version 1 ------------------------------------------------ */
 
 /* The host identity as a versioned interface, for plugins that prefer one
@@ -216,9 +299,18 @@ typedef struct NxpHostInfoApi {
     const char* host_name;
     const char* host_version;
     uint32_t capabilities;
+    /* Appended: the language the game is configured to use, as a BCP-47 tag
+     * ("en-US", "ja-JP", ...), or NULL when the host cannot tell. This is the
+     * game's language, not the operating system locale. The string is
+     * host-owned and valid for the process lifetime. Only read it when
+     * size >= NXP_HOST_INFO_API_V1_LANGUAGE_SIZE; a host that does not know the
+     * language must publish the shorter size or NULL, and plugins must fall
+     * back to their own default in either case. */
+    const char* game_language;
 } NxpHostInfoApi;
 
 #define NXP_HOST_INFO_API_V1_SIZE (offsetof(NxpHostInfoApi, capabilities) + sizeof(uint32_t))
+#define NXP_HOST_INFO_API_V1_LANGUAGE_SIZE (offsetof(NxpHostInfoApi, game_language) + sizeof(const char*))
 
 /* ---- nxp.nxmod, version 1 ----------------------------------------------- */
 
