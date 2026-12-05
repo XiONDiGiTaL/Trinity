@@ -1,11 +1,13 @@
 # Rendering hook research
 
-Status: December 2026. **Research only.** No rendering API is defined, committed
-or promised here. Issue #2 chose direction C (a shared rendering hook) as the
-preferred long-term shape, but explicitly deferred its design. This document
-records what the reference hosts can and cannot offer, the candidate designs
-with their trade-offs, and the questions that must be answered before an
-interface is written.
+Status: December 2026. **`nxp.render` v1 now exists** (direction C: host-owned,
+closed set of effects, plugin sets parameters). Section 10 is the implemented
+contract; sections 1-9 remain the measurements and trade-offs behind it, and
+section 8's research-first order was followed: the host side was written and
+measured before the interface was fixed. Depth of field is **not** served: the
+measured depth image is real (section 4a), but no host yet samples it in a
+depth-aware pass, so `NXP_RENDER_CAP_DEPTH_OF_FIELD` stays reserved rather than
+being claimed by a colour blur.
 
 ## 1. What the three hosts share
 
@@ -146,6 +148,34 @@ Two rules follow from the table and constrain every candidate design:
    samples, the host has to free it when that plugin unloads or crashes, and the
    ABI has to say how. Host-owned resources avoid the question entirely.
 
+## 4a. Measured: what a frame-end callback sees (December 2026)
+
+The first step of section 8 was built and run rather than estimated. The EmblemWeave runtime now carries a
+**test-only** frame-end probe (`NXRT_FRAME_END_PROBE=1`, `Renderer::set_frame_end_probe`), and the graphics harness
+records what the renderer actually holds when `end_frame` runs. Nothing here is in `nxp.h` and no plugin can reach it.
+
+```text
+pwsh runtime/scripts/run_gfx_tests.ps1 gfx_frame_end_probe
+```
+
+| Run | Presented colour | Depth target | Samples | Depth size | Layout at frame end | Still attached |
+| --- | --- | --- | --- | --- | --- | --- |
+| synthetic scene, 640x360, headless | `VK_FORMAT_B8G8R8A8_UNORM` (44) | none | — | — | — | no |
+| NVN triangle into a D24S8 target, 64x48 | `VK_FORMAT_B8G8R8A8_UNORM` (44) | `VK_FORMAT_D32_SFLOAT_S8_UINT` (130) | 1 | 64x48 | `DEPTH_STENCIL_ATTACHMENT_OPTIMAL` (3) | no (pass closed) |
+
+What this establishes:
+
+- The frame-end colour image is BGRA8 in SDR on this GPU (AMD Radeon RX 7900 XT), as `FrameInfo` reports it.
+- Depth survives to frame end as a normal image, left in `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, with the pass that used it
+  already closed. A hook can sample it, but it must not assume `SHADER_READ_ONLY_OPTIMAL`.
+- The depth format is the backend's choice, not a fixed property of the NVN format: `NVN_FORMAT_DEPTH24_STENCIL8` maps to
+  the pair `VK_FORMAT_D24_UNORM_S8_UINT` / `VK_FORMAT_D32_SFLOAT_S8_UINT` (`nvn_format.cpp`) and this machine got the
+  32-bit float fallback. An ABI that names a depth format has to report what the host has, not what the mod asked for.
+- Sample count was 1. MSAA depth (4x/8x) is not measured yet; the probe reports the NVN sample count when a scene uses one.
+
+Limits: both rows are synthetic harness frames, not gameplay. No decoded game dump exists in this workspace, so the real
+game's depth formats, MSAA use and resize behaviour still need one window run per host.
+
 ## 5. Ordering, enable/disable and cleanup
 
 These are the parts a callback alone does not answer, and the ones most likely to
@@ -232,3 +262,50 @@ as stable, and removing it later must not break a plugin that checks
 - No changes to any reference launcher as part of this research.
 - No claim that an effect "works" in a host until it has been seen in that host's
   window.
+
+## 10. Implemented: `nxp.render` v1
+
+A host-owned effect table, in the shape direction C predicts. The plugin sets
+parameters; the host owns every GPU object, the pass and the ordering.
+`include/nxp/nxp.h` is authoritative; the EmblemWeave runtime mirrors the layout
+with static asserts (`nxrt/mod_nxp.h`) so a drift becomes a compile error.
+
+```c
+typedef struct NxpRenderApi {
+    uint32_t size, version;
+    uint32_t (*capabilities)(void);
+    int (*frame_info)(NxpRenderFrameInfo* out);   /* 1 filled, 0 not known yet */
+    int (*set_grade)(const NxpRenderGrade* grade);/* 1 applied, 0 rejected */
+    void (*clear_grade)(void);
+} NxpRenderApi;
+```
+
+The grade carries exposure, contrast, saturation, shadows and highlights (the
+original set), then gamma and black level and an `enabled` switch appended
+without changing the version. `size` selects which members are meaningful: a
+host reads the appended pair only when `size >= NXP_RENDER_GRADE_V1_FULL_SIZE`,
+and an older plugin that fills `NXP_RENDER_GRADE_V1_SIZE` still works.
+
+Rules and why they are these rules:
+
+| Rule | Reason |
+| --- | --- |
+| No image, device, queue or shader in the table | Section 4: a `VkImage` member makes every other host all-or-nothing |
+| `set_grade` returns 0 for an effect the host cannot serve | A plugin must learn it is unsupported, not see a silent no-op |
+| Out-of-range values reject the whole call | Half-applied grading is harder to diagnose than none |
+| The grade runs before the capture copy | A capture has to contain what the player saw |
+| The host applies one grade per frame, last call wins | No plugin ordering problems, no unbounded passes |
+| `clear_grade` is host-only and needs no plugin | Unload, shutdown and device loss must leave a clean frame |
+| Depth is a capability bit, not a texture | The measured depth image exists, but exposing it would leak the backend |
+
+EmblemWeave's first implementation serves `NXP_RENDER_CAP_GRADE` (scene grading
+parameters the renderer already applies before its tone map) and
+`NXP_RENDER_CAP_PICTURE` (contrast, saturation, black level, gamma in the
+present step). It reports no depth capability: its frame-end probe is test-only,
+so the interface does not pretend a plugin can reach depth.
+
+Verified: ABI layout and C-header compilation (`tests/nxp_abi_test.cpp`,
+`tests/nxp_c_header.c`). Not yet verified: a window run with a real plugin
+driving the grade while a capture is taken — that remains section 8's acceptance
+criterion for calling the effect "working". Returns to research if a second host
+cannot serve grade and picture with the same semantics.

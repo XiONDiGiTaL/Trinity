@@ -16,6 +16,17 @@ static_assert(NXP_INPUT_API_V1_CORE_SIZE == offsetof(NxpInputApi, release) + siz
               "nxp.input core size covers hold and release");
 static_assert(NXP_INPUT_API_V1_SIZE == sizeof(NxpInputApi), "nxp.input v1 size covers every member");
 static_assert(NXP_CAPTURE_API_V1_SIZE == sizeof(NxpCaptureApi), "nxp.capture v1 size covers every member");
+static_assert(NXP_RENDER_API_V1_SIZE == sizeof(NxpRenderApi), "nxp.render v1 size covers every member");
+static_assert(NXP_RENDER_FRAME_INFO_V1_SIZE == sizeof(NxpRenderFrameInfo), "the frame info is exactly the reported size");
+static_assert(NXP_RENDER_GRADE_V1_SIZE == offsetof(NxpRenderGrade, gamma),
+              "the original grade ends after highlights");
+static_assert(NXP_RENDER_GRADE_V1_FULL_SIZE == sizeof(NxpRenderGrade),
+              "the appended output controls end the full grade");
+static_assert(NXP_RENDER_GRADE_V1_SIZE < NXP_RENDER_GRADE_V1_FULL_SIZE,
+              "the output controls are append-only: the original size stays valid");
+static_assert(offsetof(NxpRenderApi, frame_info) == 16, "nxp.render frame_info follows capabilities");
+static_assert(offsetof(NxpRenderApi, set_grade) == 24, "nxp.render set_grade follows frame_info");
+static_assert(offsetof(NxpRenderGrade, exposure) == 8, "the grade parameters follow size and version");
 static_assert(NXP_HOST_INFO_API_V1_LANGUAGE_SIZE == sizeof(NxpHostInfoApi),
               "the appended game_language is the last host-info member");
 static_assert(NXP_HOST_INFO_API_V1_LANGUAGE_SIZE > NXP_HOST_INFO_API_V1_SIZE,
@@ -29,6 +40,10 @@ static_assert((NXP_CAP_INPUT & (NXP_CAP_HOST_INFO | NXP_CAP_LOG | NXP_CAP_UI_PAN
               "NXP_CAP_INPUT is a new bit");
 static_assert((NXP_CAP_CAPTURE & (NXP_CAP_INPUT | NXP_CAP_GAME_LANGUAGE)) == 0, "NXP_CAP_CAPTURE is a new bit");
 static_assert((NXP_CAP_GAME_LANGUAGE & NXP_CAP_CAPTURE) == 0, "NXP_CAP_GAME_LANGUAGE is a new bit");
+static_assert((NXP_CAP_RENDER & (NXP_CAP_INPUT | NXP_CAP_CAPTURE | NXP_CAP_GAME_LANGUAGE)) == 0,
+              "NXP_CAP_RENDER is a new bit");
+static_assert((NXP_RENDER_CAP_GRADE & (NXP_RENDER_CAP_PICTURE | NXP_RENDER_CAP_DEPTH | NXP_RENDER_CAP_DEPTH_OF_FIELD)) == 0,
+              "each render capability is its own bit");
 
 namespace {
 
@@ -56,6 +71,15 @@ int main() {
     capture.size = sizeof(capture);
     capture.version = 1;
     expect(capture.request_png == nullptr && capture.status == nullptr, "a zeroed capture table has no functions");
+    expect(std::strcmp(NXP_INTERFACE_RENDER, "nxp.render") == 0, "the render interface keeps its documented name");
+    NxpRenderApi render{};
+    render.size = static_cast<uint32_t>(NXP_RENDER_API_V1_SIZE);
+    render.version = 1;
+    expect(render.capabilities == nullptr && render.set_grade == nullptr && render.clear_grade == nullptr,
+           "a zeroed render table has no functions");
+    expect(sizeof(NxpRenderGrade) <= 64 && sizeof(NxpRenderFrameInfo) <= 32,
+           "the render structs stay small enough to copy per call");
+
     NxpHostInfoApi info{};
     info.size = sizeof(info);
     info.version = 1;
@@ -89,6 +113,6 @@ int main() {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;
     }
-    std::printf("PASS: NXP v1 append-only layout (input, capture, game_language)\n");
+    std::printf("PASS: NXP v1 append-only layout (input, capture, render, game_language)\n");
     return 0;
 }

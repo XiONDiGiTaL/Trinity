@@ -43,6 +43,7 @@ extern "C" {
 #define NXP_INTERFACE_NXMOD "nxp.nxmod"
 #define NXP_INTERFACE_INPUT "nxp.input"
 #define NXP_INTERFACE_CAPTURE "nxp.capture"
+#define NXP_INTERFACE_RENDER "nxp.render"
 
 #define NXP_PLUGIN_ENTRY "nxp_get_plugin"
 
@@ -79,6 +80,10 @@ extern "C" {
 /* Appended: nxp.host carries the game's configured language. Advisory; a host
  * that does not know the language leaves the member NULL and this bit clear. */
 #define NXP_CAP_GAME_LANGUAGE (1u << 11)
+/* Appended: the host applies host-owned frame effects through nxp.render.
+ * Advisory; get_interface("nxp.render") is authoritative, and a host may serve
+ * only some of the effects the interface names. */
+#define NXP_CAP_RENDER (1u << 12)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -284,6 +289,106 @@ typedef struct NxpCaptureApi {
 } NxpCaptureApi;
 
 #define NXP_CAPTURE_API_V1_SIZE (offsetof(NxpCaptureApi, status) + sizeof(int (*)(uint32_t)))
+
+/* ---- nxp.render, version 1 ---------------------------------------------- */
+
+/* Host-owned effects at a named point in the frame (issue #2, direction C).
+ *
+ * The interface is a closed set of effects that a plugin *configures*; the host
+ * owns the shaders, the images, the command buffer and the ordering. No image,
+ * device, queue, shader module or other backend handle crosses this boundary.
+ * That is deliberate: the reference renderers can reach frame end, but recording
+ * a plugin's own pass would require handing it a device and a command buffer,
+ * which a C ABI shared by several hosts cannot carry (docs/RENDERING.md).
+ *
+ * Ordering. Parameters apply to the next presented frame. The host runs the
+ * effect before the copy nxp.capture takes, so a capture contains what the
+ * player saw. The last set_grade() before a frame wins; a host applies one
+ * grade per frame.
+ *
+ * Failure. set_grade returns 0 and changes nothing when a value is out of range
+ * or names an effect the host does not serve (capabilities() says which it
+ * serves). The frame is presented regardless; presentation is never conditional
+ * on a plugin. Everything is host-owned, so unload, shutdown and device loss
+ * clear the grade with no plugin participation.
+ *
+ * Threading. These functions may be called from the game thread. A host that can
+ * only record parameters on its render thread copies them and never blocks the
+ * caller on the GPU.
+ *
+ * Depth. NXP_RENDER_CAP_DEPTH means frame_info() reports the depth image the host
+ * held at the pass. It does not hand a plugin a depth texture: this interface
+ * exposes no image, so a depth effect (for example depth of field) is served
+ * host-side only, and only when the host advertises that effect's capability.
+ * A colour-only effect must never be described as depth-aware. */
+
+/* Capability bits returned by capabilities(). A set bit means set_grade accepts
+ * that effect's parameters; a clear bit means set_grade returns 0 instead of
+ * silently ignoring them. */
+#define NXP_RENDER_CAP_GRADE (1u << 0)          /* exposure, contrast, saturation, shadows, highlights */
+#define NXP_RENDER_CAP_PICTURE (1u << 1)        /* contrast, saturation, black level, gamma on the output signal */
+#define NXP_RENDER_CAP_DEPTH (1u << 2)          /* frame_info reports a depth image (informational only) */
+#define NXP_RENDER_CAP_DEPTH_OF_FIELD (1u << 3) /* reserved: no host serves a true depth-of-field pass yet */
+
+/* Colour of the frame at the effect point. */
+#define NXP_RENDER_COLOR_BGRA8_SRGB 1u
+#define NXP_RENDER_COLOR_RGBA16F 2u
+
+/* Depth format at the effect point; NONE when the host has no depth there. */
+#define NXP_RENDER_DEPTH_NONE 0u
+#define NXP_RENDER_DEPTH_D24S8 1u
+#define NXP_RENDER_DEPTH_D32S8 2u
+
+/* What the host held at the last frame end. Filled by frame_info(); a host that
+ * does not know yet returns 0 and leaves it unchanged. */
+typedef struct NxpRenderFrameInfo {
+    uint32_t size;
+    uint32_t version;
+    uint32_t width;
+    uint32_t height;
+    uint32_t color_format; /* NXP_RENDER_COLOR_* */
+    uint32_t depth_format; /* NXP_RENDER_DEPTH_* */
+    uint32_t samples;      /* 1 when the frame is not multisampled */
+} NxpRenderFrameInfo;
+
+#define NXP_RENDER_FRAME_INFO_V1_SIZE (offsetof(NxpRenderFrameInfo, samples) + sizeof(uint32_t))
+
+/* The frame-end grade. The first five members are the original set; a plugin
+ * must fill `size` with NXP_RENDER_GRADE_V1_SIZE (or the full size) so a host
+ * knows which members are meaningful, and a host must only read the appended
+ * members when size reaches NXP_RENDER_GRADE_V1_FULL_SIZE. Neutral is 0 stops,
+ * 1, 1, 1, 1, and 1 / 0 for the appended pair. */
+typedef struct NxpRenderGrade {
+    uint32_t size;
+    uint32_t version;
+    float exposure;   /* stops, -2 .. 2 */
+    float contrast;   /* 0.5 .. 1.5 around mid grey */
+    float saturation; /* 0 .. 2 */
+    float shadows;    /* 0.5 .. 1.5 */
+    float highlights; /* 0.5 .. 1.5 */
+    /* Appended: the output-signal controls, served when NXP_RENDER_CAP_PICTURE
+     * is set. */
+    float gamma; /* 0.5 .. 2; 1 = neutral */
+    float black; /* -0.5 .. 0.25; 0 = neutral */
+    int enabled; /* 0 turns the grade off without discarding the parameters */
+} NxpRenderGrade;
+
+/* The original, five-parameter layout: still accepted, appended members default
+ * to neutral on the host side. */
+#define NXP_RENDER_GRADE_V1_SIZE (offsetof(NxpRenderGrade, highlights) + sizeof(float))
+/* The layout that includes the appended output controls and the switch. */
+#define NXP_RENDER_GRADE_V1_FULL_SIZE (offsetof(NxpRenderGrade, enabled) + sizeof(int))
+
+typedef struct NxpRenderApi {
+    uint32_t size;
+    uint32_t version;
+    uint32_t (*capabilities)(void);
+    int (*frame_info)(NxpRenderFrameInfo* out); /* 1 filled, 0 not known yet */
+    int (*set_grade)(const NxpRenderGrade* grade);
+    void (*clear_grade)(void);
+} NxpRenderApi;
+
+#define NXP_RENDER_API_V1_SIZE (offsetof(NxpRenderApi, clear_grade) + sizeof(void (*)(void)))
 
 /* ---- game language values ----------------------------------------------- */
 
