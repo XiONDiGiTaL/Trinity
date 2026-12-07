@@ -208,3 +208,23 @@ if(TRINITY_BUILD_TESTS)
     add_test(NAME nxmod_adapter_api5 COMMAND nxmod_adapter_test 5)
     add_test(NAME nxmod_adapter_api6 COMMAND nxmod_adapter_test 6)
 endif()
+
+# ---- ModWeave: host-side asset composition ----------------------------------------------------------------------------
+# Format-independent composition of several mods' edits to one game asset (include/trinity/modweave.h). No host headers
+# and no NXP dependency: a launcher consumes it through the CLI or links the static library.
+add_library(trinity_modweave STATIC
+    src/modweave/sha256.cpp
+    src/modweave/engine.cpp
+    src/modweave/adapters.cpp)
+target_include_directories(trinity_modweave PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(trinity_modweave PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+add_executable(trinity-modweave tools/modweave/main.cpp)
+target_link_libraries(trinity-modweave PRIVATE trinity_modweave)
+target_include_directories(trinity-modweave PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+if(TRINITY_BUILD_TESTS)
+    add_executable(modweave_test tests/modweave_test.cpp)
+    target_link_libraries(modweave_test PRIVATE trinity_modweave)
+    add_test(NAME modweave COMMAND modweave_test)
+endif()

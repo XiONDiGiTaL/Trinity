@@ -33,3 +33,4 @@ desktop.ini
 
 # Linux CMake build tree
 build-linux/
+build-modweave/
