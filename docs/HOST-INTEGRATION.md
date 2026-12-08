@@ -197,7 +197,7 @@ Do not promote a host's status on a successful build alone. Record the exact hos
 ## 12. Current host notes
 
 - **EmblemWeave:** `NxModApi` 6 in the current runtime; the 0.2.0 drop-in runs recorded API 4 on the same installs. `add_panel` and `panel_visible` are present at API 4 and later, so `nxp.ui` is exposed. The runtime's own `get_interface` also serves `nxp.host`, `nxp.input`, `nxp.capture` (only while a renderer is bound) and `nxp.render` at version 1. The installed 0.1.43 runtimes at `E:\EmblemWeave` and `X:\EmblemWeave` loaded the drop-in 0.2.0 payload, registered the Trinity panel and logged the host identity; the 30 November 2026 0.3.0 registry run reported `nxmod-api-6`. The X runtime required a generated INI; its empty shader cache skipped translated draws.
-- **fefw-recomp 0.2.13:** API 3; `add_panel` is absent. The plugin runs headless with settings, files and frame. API 4 is planned upstream and should expose the panel when it arrives.
+- **fefw-recomp 0.2.13:** API 3; `add_panel` is absent, so the plugin runs headless with settings, files and frame. Upstream master has moved past the API 4 step to `NXMOD_API_VERSION` 6, with `add_panel`, `panel_visible` and `get_interface`. No runtime newer than 0.2.13 has been run here, so the panel remains unverified on fefw-recomp.
 - **ObeliskChamber 0.3.2:** API 5; the packaged table's `open_list` slot overlaps the other ports' `add_panel`. The adapter's panel registration was observed headless. A native adapter should expose the list screen as an explicit `obeliskchamber.list` interface rather than infer it from the version.
 
 The full evidence ledger and unresolved questions are in [COMPATIBILITY.md](COMPATIBILITY.md).

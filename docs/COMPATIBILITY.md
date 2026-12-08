@@ -24,7 +24,7 @@ Compilation is not loading. Loading is not rendering. Rendering is not gameplay.
 | --- | --- | --- | --- |
 | Source inspected | S, full checkout at `c302f0a` | S, v0.2.13 tag and current master | S, current 0.3.2 source |
 | Package inspected | S, development build | P | P |
-| `NXMOD_API_VERSION` | 4 in the 0.2.0 runs; 6 in the 30 November 2026 installed runtime | 3 in package; 4 planned upstream | 5 |
+| `NXMOD_API_VERSION` | 4 in the 0.2.0 runs; 6 in the 30 November 2026 installed runtime | 3 in the packaged 0.2.13; 6 on upstream master | 5 |
 | `nxmod_init` | Present, S and L | Present, P | Present, P |
 | `nxmod_early` | Present, S | Present, P | Present, P |
 | `on_frame` | Present, S and R | Present, P | Present, P |
@@ -260,6 +260,7 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | NXP header compiles | C | Build output |
 | Demo and Trinity Core can be built | C | `tools/build-windows.ps1`, 25 November 2026 |
 | Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 8/8 passed on Windows and 9/9 on Linux, 30 November 2026; the suite has grown since, and section 2c lists the registered cases |
+| fefw-recomp upstream has moved to API 6 | S | `runtime/include/nxrt/mod_api.h` on master: `NXMOD_API_VERSION 6u`, with `add_panel`, `panel_visible` and `get_interface` |
 | Registry state machine covers validation, conflicts, enumeration, lifetime and concurrency | C, R | `registry_state_machine` passed on Windows and Linux |
 | Separate provider and consumer modules use the same registry through the exported path | C, L, R | `registry_cross_module` passed on Windows and Linux; provider and consumer are separate DLLs/shared objects |
 | Official Trinity 0.3.0 DLL loads and initializes in the installed EmblemWeave runtime | L, R | `docs/evidence/emblemweave-registry-runtime.log`; `Trinity Core 0.3.0 on emblemweave (nxmod-api-6)` |
@@ -320,9 +321,9 @@ translated draws were skipped; that is a rendering setup limit, not a Trinity
 load failure. A future EmblemWeave release must keep a runtime with
 `nxmod_init`; the launcher package alone is not the loader.
 
-### fefw-recomp API 4
+### fefw-recomp upstream API 6
 
-The packaged 0.2.13 is API 3 and has no panel path. Issue #165 says API 4 is planned. A native adapter on API 4 should expose `nxp.ui`; on API 3 it must not.
+The packaged 0.2.13 is API 3 and has no panel path. Upstream master has gone past the API 4 step issue #165 proposed: its header is `NXMOD_API_VERSION` 6 and carries `add_panel`, `panel_visible` and the version 6 `get_interface`. A native adapter should expose `nxp.ui` through those panel members and the registry through `get_interface`; on an API 3 runtime it must expose neither. No fefw-recomp runtime newer than 0.2.13 was run here, so this is a source-level reading, not a runtime result.
 
 ### ObeliskChamber version 5
 
@@ -346,7 +347,7 @@ Steam Deck and Proton were not tested.
 3. Run one native Linux host or game runtime against `libTrinity.so`; the harness is not a game.
 4. Add a native EmblemWeave adapter that calls `nxp_get_plugin` directly.
 5. Exercise a Quicksave and a Turn Control action in gameplay after backing up saves; do not infer it from initialization.
-6. Re-test the panel path when fefw-recomp ships API 4.
+6. Re-test the panel path in a fefw-recomp runtime newer than the packaged 0.2.13; upstream master is already API 6.
 7. Expose `nxp.input` / `nxp.capture` from a native host adapter, then test a hold
    across plugin init failure, shutdown and a second plugin's request. The ABI,
    host-side ownership rule and capture queue are tested (`host_input_ownership`,

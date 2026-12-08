@@ -51,7 +51,7 @@ The migrated NXP files keep their `GPL-3.0-or-later` SPDX identifiers. The top-l
 | --- | --- | --- | --- |
 | Local source | Full checkout | Upstream clone, newer than the package | Upstream clone, newer than the package |
 | Packaged version inspected | Development build from current source | 0.2.13 | 0.3.2 |
-| `NXMOD_API_VERSION` | 4 in the phase 0 source; 6 in the installed runtime | 3 in the package, 4 planned upstream | 5 |
+| `NXMOD_API_VERSION` | 4 in the phase 0 source; 6 in the installed runtime | 3 in the packaged 0.2.13; 6 on upstream master | 5 |
 | Entry points | `nxmod_early`, `nxmod_init` | Same | Same |
 | Panel API | `add_panel`, `panel_visible` | Absent in the packaged API 3 | Present; `open_list` shares the same table slot |
 | Panel rendering | ImGui F1 menu, Advanced > Mods | Not available on API 3 | ImGui menu and overlay; the headless run registered the panel, which was not drawn |

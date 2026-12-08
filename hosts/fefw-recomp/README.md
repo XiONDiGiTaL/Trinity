@@ -44,7 +44,7 @@ The adapter adds one page and one navigation entry. It does not change the exist
 ## What would count as verified
 
 1. Compile the launcher with the page.
-2. Build a runtime from the API 4 source.
+2. Build a runtime whose `NXMOD_API_VERSION` is 4 or later; upstream master is 6.
 3. Load `Trinity.dll` from a prepared mods folder.
 4. Capture the log and the panel.
 5. Record the exact host version and API version.
