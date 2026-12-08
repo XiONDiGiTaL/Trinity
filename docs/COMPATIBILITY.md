@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Status: 30 November 2026. The public claims in the README and the launcher catalog must match this file.
+Status: 30 November 2026. The public claims in the README and the launcher catalog must match this file. The launcher descriptions in section 4 were checked against the EmblemWeave source on 8 December 2026.
 
 ## 1. Evidence levels
 
@@ -100,11 +100,13 @@ tested.
 
 ## 2c. Registry verification
 
-The registry was built on Windows x64 and Linux x64 from the same source. Windows
-and Linux run these CTest cases: the registry state machine, the separate-module
-registry harness, the NXP host harness, the demo host harness, and compatibility
-adapter mappings for API 3, 4, 5 and 6. Linux also runs the dlopen-cache
-regression test. The state-machine test covers nulls,
+The registry was built on Windows x64 and Linux x64 from the same source. With the
+default options, `CMakeLists.txt` registers fourteen CTest cases on Windows and
+fifteen on Linux: the registry state machine, the separate-module registry
+harness, the ABI layout check, the input-ownership and capture-queue host
+services, the Trinity Core, demo and `nxp.input` host harnesses, compatibility
+adapter mappings for API 3, 4, 5 and 6, and ModWeave. Linux adds the
+`registry_client_cache` dlopen regression. The state-machine test covers nulls,
 invalid and reserved names, idempotent and conflicting registration, minimum
 versions, unauthorized withdrawal, generation changes, enumeration capacities
 and strides, pointer stability and concurrent registration/lookup/withdrawal.
@@ -206,10 +208,11 @@ The adapter is linked into a plugin and implements `nxmod_init`. It builds an `N
 | --- | --- | --- | --- | --- | --- |
 | fefw-recomp API 3 | No | Yes | Yes | Yes | Forwarded when Trinity is loaded |
 | EmblemWeave API 4 | Yes | Yes | Yes | Yes | Forwarded when Trinity is loaded |
+| EmblemWeave API 6 | Yes, through `add_panel` | Yes | Yes | Yes | Native `get_interface` first, then Trinity discovery |
 | ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes | Forwarded when Trinity is loaded |
-| NxModApi API 6 | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery |
+| Any other API 6 host | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery |
 
-The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4 or v5 host gets a panel if the table has `add_panel` and `panel_visible`.
+The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5 or v6 host gets a panel if the table has `add_panel` and `panel_visible`.
 
 The adapter deliberately keeps the canvas at version 1. Headings, selectable rows and progress bars remain plugin-side compositions of v1 widgets; no canvas v2 or extra capability bit is exposed for them. This preserves strict v1 plugins that check `version == 1`, and reserves a future canvas version for host primitives that v1 cannot express.
 
@@ -217,9 +220,9 @@ The adapter detects `host_id` from the module path. A renamed executable can fal
 
 ## 4. Launcher compatibility
 
-The two Tauri launchers use a `PAGES` map. The Trinity adapter adds one page module and one navigation entry without changing the host's existing pages. The shared page reads `shared/catalog.json` and `shared/prefixes.json`.
+The two Tauri launchers, fefw-recomp and ObeliskChamber, use a `PAGES` map. The Trinity adapter adds one page module and one navigation entry without changing the host's existing pages. The shared page reads `shared/catalog.json` and `shared/prefixes.json`.
 
-EmblemWeave's launcher is egui/Rust. The native page lives in the host tree as a separate uncommitted change, and its release frame is captured in `docs/evidence/`. No other EmblemWeave behavior is changed by this repository.
+EmblemWeave's launcher is egui/Rust and hosts Trinity as a section of its Mods page rather than as its own page: `apps/emblemweave/src/pages/trinity.rs` is committed in that repository (`5e308e3a`) and embeds its own `trinity_catalog.json` and `trinity_prefixes.json`, and `apps/emblemweave/src/pages/mods.rs` calls `trinity::section`. There is no sidebar destination, and the `trinity_has_no_sidebar_destination` test keeps it that way. The release frame is captured in `docs/evidence/`. No other EmblemWeave behavior is changed by this repository.
 
 The fefw-recomp v0.2.13 tag and the current ObeliskChamber 0.3.2 source were integrated with one Trinity page and built as Tauri release executables. Both were installed in their target folders and captured from their actual windows at 1180 x 1000. This verifies the page, host styling, catalog rendering and navigation in the real launcher process. The change has not been merged into either host repository.
 
@@ -256,7 +259,7 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | --- | --- | --- |
 | NXP header compiles | C | Build output |
 | Demo and Trinity Core can be built | C | `tools/build-windows.ps1`, 25 November 2026 |
-| Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 8/8 passed on Windows and 9/9 on Linux, 30 November 2026 |
+| Host harness exercises discovery, panel, settings, frame and shutdown | C, R | CTest 8/8 passed on Windows and 9/9 on Linux, 30 November 2026; the suite has grown since, and section 2c lists the registered cases |
 | Registry state machine covers validation, conflicts, enumeration, lifetime and concurrency | C, R | `registry_state_machine` passed on Windows and Linux |
 | Separate provider and consumer modules use the same registry through the exported path | C, L, R | `registry_cross_module` passed on Windows and Linux; provider and consumer are separate DLLs/shared objects |
 | Official Trinity 0.3.0 DLL loads and initializes in the installed EmblemWeave runtime | L, R | `docs/evidence/emblemweave-registry-runtime.log`; `Trinity Core 0.3.0 on emblemweave (nxmod-api-6)` |
@@ -292,7 +295,7 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | `X:\EmblemWeave` runtime loads a launcher-staged root DLL | L | `x-emblemweave-dropin-runtime.log` |
 | Launcher change is merged into either host repository | N | Local checkouts only |
 | Native EmblemWeave page | V | `emblemweave-trinity.png`, EmblemWeave 0.1.43 |
-| Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 9/9; native harness and separate-module PASS |
+| Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 9/9 on 30 November 2026; native harness and separate-module PASS |
 | Steam Deck or Proton compatibility | N | Not tested |
 | Gameplay changes | N | No gameplay interface |
 

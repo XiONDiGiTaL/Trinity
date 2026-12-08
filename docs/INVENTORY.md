@@ -51,7 +51,7 @@ The migrated NXP files keep their `GPL-3.0-or-later` SPDX identifiers. The top-l
 | --- | --- | --- | --- |
 | Local source | Full checkout | Upstream clone, newer than the package | Upstream clone, newer than the package |
 | Packaged version inspected | Development build from current source | 0.2.13 | 0.3.2 |
-| `NXMOD_API_VERSION` | 4 | 3 in the package, 4 planned upstream | 5 |
+| `NXMOD_API_VERSION` | 4 in the phase 0 source; 6 in the installed runtime | 3 in the package, 4 planned upstream | 5 |
 | Entry points | `nxmod_early`, `nxmod_init` | Same | Same |
 | Panel API | `add_panel`, `panel_visible` | Absent in the packaged API 3 | Present; `open_list` shares the same table slot |
 | Panel rendering | ImGui F1 menu, Advanced > Mods | Not available on API 3 | ImGui menu and overlay; the headless run registered the panel, which was not drawn |
@@ -65,22 +65,24 @@ The fefw-recomp v0.2.13 tag and the current ObeliskChamber 0.3.2 source were bui
 
 ## 5. Current repository components
 
-Status was corrected after the 0.2.0 runtime runs; `COMPATIBILITY.md` is the authoritative matrix.
+Status was corrected after the 0.3.0 runtime runs; `COMPATIBILITY.md` is the authoritative matrix.
 
 | Component | State | Evidence |
 | --- | --- | --- |
 | NXP ABI v1 | Implemented | Header compiles; harness exercises it |
 | Compatibility adapter | Implemented | Loaded by EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 |
-| Trinity Core plugin | Implemented in this repository | Built; loaded in all three game runtimes; registered a panel in EmblemWeave and ObeliskChamber |
+| Trinity Core plugin 0.3.0 | Implemented in this repository | Built; loaded in all three game runtimes; registered a panel in EmblemWeave and ObeliskChamber |
+| Trinity registry (`trinity.registry` v1) | Implemented | CTest `registry_state_machine` and `registry_cross_module`; a headless EmblemWeave run published, read and withdrew an example provider interface (`docs/evidence/emblemeweave-registry-runtime.log`) |
 | Hello panel demo | Implemented | CTest harness |
 | Manifest validator | Implemented | Python unit tests |
 | Prefix classifier | Implemented in JavaScript | Node tests |
 | Prefix classifier in C++ | Implemented inside Trinity Core | Registry check logs on init |
 | Launcher catalog surface | Implemented and captured in actual fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 windows | Tauri builds pass; captures are in `docs/evidence/` |
-| EmblemWeave native page | Implemented in the host tree | Captured from the 0.1.43 release launcher; drift tests pass |
-| Native NXP host adapter | Design only | Requires host source changes and maintainer review |
+| EmblemWeave native launcher surface | Implemented in the host tree as a section of the Mods page | Captured from the 0.1.43 release launcher; drift tests pass |
+| Native NXP host adapter | EmblemWeave's runtime serves `nxp.host`, `nxp.input`, `nxp.capture` and `nxp.render` through its v6 `get_interface`; no host loads `nxp_get_plugin` yet | EmblemWeave `runtime/src/services/mod_nxp_*.cpp`; `docs/NXP.md` |
 | Gameplay interface | Not designed beyond a boundary note | No gameplay claim |
 | Linux x64 binary | Built; ELF/export checks and native `dlopen` harness pass | `docs/evidence/linux-host.txt` |
+| Launcher drop-in discovery | Implemented in `integrations/launcher-plugins/` and in all three launchers | Drop-in runtime logs in `docs/evidence/` |
 
 ## 6. First implementation milestone
 
@@ -112,3 +114,19 @@ The launcher UI is deliberately not on the critical path for the ABI. It consume
   and settings preservation.
 - The official-release helpers and the archive checksums are in `tools/` and
   `docs/INSTALL.md`.
+
+## 9. 0.3.0 update
+
+- The plugin is versioned 0.3.0 (`plugins/trinity_core/plugin.json` and the
+  CMake project version) and still builds as `Trinity.dll` on Windows x64
+  and `libTrinity.so` on Linux x64.
+- NXP gained `nxp.host`, `nxp.nxmod`, `nxp.input`, `nxp.capture` and
+  `nxp.render` beside the four original interfaces, and Trinity Core
+  publishes the `trinity.registry` plugin-to-plugin interface registry.
+- CTest registers fourteen cases on Windows and fifteen on Linux (the extra
+  case is the Linux `registry_client_cache` regression), including the registry
+  state machine, the separate-module registry harness, the ABI layout check, the
+  input and capture host services and the API 3, 4, 5 and 6 adapter mappings.
+- Launchers stage a drop-in payload through
+  `integrations/launcher-plugins/`, and EmblemWeave hosts the catalog as a
+  section of its Mods page rather than a separate page.

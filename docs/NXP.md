@@ -527,7 +527,7 @@ Trinity/build/registry_test.exe
 Trinity/build/registry_module_test.exe
 ```
 
-On Linux the equivalent outputs are `build-linux/libTrinity.so`, `build-linux/libNxpDemo.so`, `build-linux/libTrinityRegistryProvider.so`, `build-linux/libTrinityRegistryConsumer.so`, `build-linux/nxp_host_test`, `build-linux/registry_test` and `build-linux/registry_module_test`; the same eight CTest cases pass on both platforms.
+On Linux the equivalent outputs are `build-linux/libTrinity.so`, `build-linux/libNxpDemo.so`, `build-linux/libTrinityRegistryProvider.so`, `build-linux/libTrinityRegistryConsumer.so`, `build-linux/nxp_host_test`, `build-linux/registry_test` and `build-linux/registry_module_test`; the same cases pass on both platforms, with `registry_client_cache` extra on Linux; [COMPATIBILITY.md](COMPATIBILITY.md) section 2c lists the registered set.
 
 ## 13. Installing for an EmblemWeave runtime test
 

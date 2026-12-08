@@ -2,7 +2,7 @@
 
 Status: draft for maintainer review. Not posted. Not accepted.
 
-> Historical proposal, migrated from the predecessor `unified-plugin-sdk` workspace on 25 November 2026. The SDK now lives in this repository under `include/`, `hosts/` and `plugins/`. See [NXP.md](NXP.md) for current paths and [COMPATIBILITY.md](COMPATIBILITY.md) for verified status.
+> Historical proposal, migrated from the predecessor `unified-plugin-sdk` workspace on 25 November 2026. The SDK now lives in this repository under `include/`, `hosts/` and `plugins/`. See [NXP.md](NXP.md) for current paths and [COMPATIBILITY.md](COMPATIBILITY.md) for verified status. The status sentences below are the 25 November 2026 draft, not current: the SDK has grown from four optional interfaces to nine plus `trinity.registry`, and EmblemWeave's runtime now reports `nxmod-api-6` rather than 4. The recommendations are unchanged and remain unaccepted.
 
 This document is a proposal, not a claim that any maintainer has agreed to it.
 It summarizes the phase 0 work and the smallest next steps that would make one

@@ -1,6 +1,6 @@
 # Unified plugin ecosystem: technical assessment
 
-> Historical record, migrated from the predecessor `unified-plugin-sdk` workspace on 25 November 2026. It describes the phase 0 investigation before the Trinity repository was established. Paths such as `unified-plugin-sdk/` refer to that earlier workspace. Current compatibility status is in [COMPATIBILITY.md](COMPATIBILITY.md); current paths are in [NXP.md](NXP.md).
+> Historical record, migrated from the predecessor `unified-plugin-sdk` workspace on 25 November 2026. It describes the phase 0 investigation before the Trinity repository was established. Paths such as `unified-plugin-sdk/` refer to that earlier workspace. Current compatibility status is in [COMPATIBILITY.md](COMPATIBILITY.md); current paths are in [NXP.md](NXP.md). The versions below are the phase 0 snapshot, not current: EmblemWeave's header was `NXMOD_API_VERSION` 4 then and is 6 now, and the interface set has grown from the four in section 4.5 to nine (`nxp.ui`, `nxp.settings`, `nxp.files`, `nxp.frame`, `nxp.host`, `nxp.nxmod`, `nxp.input`, `nxp.capture`, `nxp.render`) plus `trinity.registry`. No other part of this record was rewritten.
 
 Date: 25 November 2026
 
