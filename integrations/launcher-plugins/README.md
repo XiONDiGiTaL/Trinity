@@ -195,3 +195,11 @@ git apply path/to/fefw-launcher-plugin-discovery.patch
 The EmblemWeave patch applies from the EmblemWeave repository root. The patches
 add the module and the two call sites; they do not change global styling,
 existing pages, dependencies or the mod manifest format.
+
+Each patch was regenerated on 8 December 2026 and checked with `git apply
+--check`: the Tauri patches against fefw-recomp master `29d6ec8` and
+ObeliskChamber `v0.3.2`, the EmblemWeave patch against `14acd796^`, the commit
+before EmblemWeave added external discovery. The Tauri patches install a
+byte-identical copy of [`plugin_discovery.rs`](plugin_discovery.rs); the
+EmblemWeave patch widens that host's own `EXTERNAL_PATHS` list to the same
+twelve placements.

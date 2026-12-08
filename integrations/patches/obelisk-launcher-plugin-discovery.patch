@@ -20,7 +20,7 @@ index a06e5c2..33388d9 100644
 +    }
      play::start(&app, &p.exe(), &p.game_dir, &exe_dir(), cfg.minimize_on_play, &cfg.runner)
  }
-
+ 
 @@ -696,6 +701,15 @@ fn main() {
          .manage(play::PlayState::default())
          .manage(Arc::new(setup::Shared::default()))
@@ -39,10 +39,10 @@ index a06e5c2..33388d9 100644
              if let tauri::WindowEvent::Destroyed = event {
 diff --git a/launcher/src-tauri/src/plugin_discovery.rs b/launcher/src-tauri/src/plugin_discovery.rs
 new file mode 100644
-index 0000000..05d782b
+index 0000000..bf9d1ad
 --- /dev/null
 +++ b/launcher/src-tauri/src/plugin_discovery.rs
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,271 @@
 +//! Find a Trinity package beside a launcher or in its `plugins/` folder, then
 +//! stage it where the game runtime already looks for code mods.
 +//!
@@ -55,10 +55,16 @@ index 0000000..05d782b
 +//!
 +//! ```text
 +//! <launcher>/plugins/TrinityCore/exefs/Trinity.dll
++//! <launcher>/plugins/TrinityCore/lib/Trinity.dll
 +//! <launcher>/plugins/TrinityCore/Trinity.dll
++//! <launcher>/plugins/exefs/Trinity.dll
++//! <launcher>/plugins/lib/Trinity.dll
 +//! <launcher>/plugins/Trinity.dll
 +//! <launcher>/TrinityCore/exefs/Trinity.dll
++//! <launcher>/TrinityCore/lib/Trinity.dll
 +//! <launcher>/TrinityCore/Trinity.dll
++//! <launcher>/exefs/Trinity.dll
++//! <launcher>/lib/Trinity.dll
 +//! <launcher>/Trinity.dll
 +//! ```
 +//!

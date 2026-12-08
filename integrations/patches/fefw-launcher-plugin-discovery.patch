@@ -1,18 +1,18 @@
 diff --git a/launcher/src-tauri/src/main.rs b/launcher/src-tauri/src/main.rs
-index 0dee0bc..4bc0558 100644
+index baa5bd0..6ca7dae 100644
 --- a/launcher/src-tauri/src/main.rs
 +++ b/launcher/src-tauri/src/main.rs
-@@ -13,6 +13,7 @@ mod locale;
- mod lsfg;
+@@ -23,6 +23,7 @@ mod mods;
  mod nup;
+ mod pad_volume;
  mod play;
 +mod plugin_discovery;
+ mod report;
  mod screen;
  mod settings;
- mod setup;
-@@ -654,6 +655,10 @@ fn play(app: AppHandle, state: State<Arc<setup::Shared>>) -> Result<(), String>
-         return Err("Setup is not finished: open Setup and press Set up.".into());
-     }
+@@ -758,6 +759,10 @@ fn play(app: AppHandle, state: State<Arc<setup::Shared>>) -> Result<(), String>
+     // not while an update or a rebuild changes the files, and held until the game's process is there for them to see
+     let lock = lock::acquire(&exe_dir())?;
      settings::ensure_play_paths(&p.game_dir, &p)?;
 +    // Also stage into the configured run folder when it is not the install folder.
 +    if let Err(e) = plugin_discovery::stage(&exe_dir(), &p.mods()) {
@@ -21,25 +21,25 @@ index 0dee0bc..4bc0558 100644
      let mut extra_env = Vec::new();
      if cfg.lsfg && cfg!(target_os = "linux") {
          let st = lsfg::status();
-@@ -1075,6 +1080,12 @@ fn main() {
-             if let Err(e) = sync_run_folder(&load_config(app.handle())) {
-                 eprintln!("[locales] {e}");
+@@ -1395,6 +1400,12 @@ fn main() {
+                 if let Err(e) = sync_run_folder(&load_config(app.handle())) {
+                     eprintln!("[run folder] {e}");
+                 }
++                // A Trinity package beside the launcher or under plugins/ is staged
++                // into the install folder's mods folder before the first Play.
++                let root = exe_dir();
++                if let Err(e) = plugin_discovery::stage(&root, &root.join("mods")) {
++                    eprintln!("[trinity] {e}");
++                }
              }
-+            // A Trinity package beside the launcher or under plugins/ is staged
-+            // into the install folder's mods folder before the first Play.
-+            let root = exe_dir();
-+            if let Err(e) = plugin_discovery::stage(&root, &root.join("mods")) {
-+                eprintln!("[trinity] {e}");
-+            }
              Ok(())
          })
-         .on_window_event(|window, event| {
 diff --git a/launcher/src-tauri/src/plugin_discovery.rs b/launcher/src-tauri/src/plugin_discovery.rs
 new file mode 100644
-index 0000000..05d782b
+index 0000000..bf9d1ad
 --- /dev/null
 +++ b/launcher/src-tauri/src/plugin_discovery.rs
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,271 @@
 +//! Find a Trinity package beside a launcher or in its `plugins/` folder, then
 +//! stage it where the game runtime already looks for code mods.
 +//!
@@ -52,10 +52,16 @@ index 0000000..05d782b
 +//!
 +//! ```text
 +//! <launcher>/plugins/TrinityCore/exefs/Trinity.dll
++//! <launcher>/plugins/TrinityCore/lib/Trinity.dll
 +//! <launcher>/plugins/TrinityCore/Trinity.dll
++//! <launcher>/plugins/exefs/Trinity.dll
++//! <launcher>/plugins/lib/Trinity.dll
 +//! <launcher>/plugins/Trinity.dll
 +//! <launcher>/TrinityCore/exefs/Trinity.dll
++//! <launcher>/TrinityCore/lib/Trinity.dll
 +//! <launcher>/TrinityCore/Trinity.dll
++//! <launcher>/exefs/Trinity.dll
++//! <launcher>/lib/Trinity.dll
 +//! <launcher>/Trinity.dll
 +//! ```
 +//!

@@ -1,8 +1,8 @@
 diff --git a/apps/emblemweave/src/trinity_bundle.rs b/apps/emblemweave/src/trinity_bundle.rs
-index f216938d..a0fde60f 100644
+index f216938..cf4106b 100644
 --- a/apps/emblemweave/src/trinity_bundle.rs
 +++ b/apps/emblemweave/src/trinity_bundle.rs
-@@ -25,9 +25,71 @@ pub fn ensure_installed() -> Result<Option<String>, String> {
+@@ -25,9 +25,77 @@ pub fn ensure_installed() -> Result<Option<String>, String> {
      let mods = crate::engine::run_dir()
          .ok_or_else(|| "the launcher data folder is unavailable".to_string())?
          .join("mods");
@@ -14,13 +14,19 @@ index f216938d..a0fde60f 100644
 +    }
      ensure_in(&mods)
  }
-
-+const EXTERNAL_PATHS: [&str; 6] = [
+ 
++const EXTERNAL_PATHS: [&str; 12] = [
 +    "plugins/TrinityCore/exefs/Trinity.dll",
++    "plugins/TrinityCore/lib/Trinity.dll",
 +    "plugins/TrinityCore/Trinity.dll",
++    "plugins/exefs/Trinity.dll",
++    "plugins/lib/Trinity.dll",
 +    "plugins/Trinity.dll",
 +    "TrinityCore/exefs/Trinity.dll",
++    "TrinityCore/lib/Trinity.dll",
 +    "TrinityCore/Trinity.dll",
++    "exefs/Trinity.dll",
++    "lib/Trinity.dll",
 +    "Trinity.dll",
 +];
 +
@@ -74,10 +80,10 @@ index f216938d..a0fde60f 100644
  /// The testable part: install under a supplied mods folder.
  pub fn ensure_in(mods: &Path) -> Result<Option<String>, String> {
      let folder = mods.join(MOD_FOLDER);
-@@ -96,6 +158,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+@@ -96,6 +164,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
          .map_err(|e| format!("moving {} to {}: {e}", temporary.display(), path.display()))
  }
-
+ 
 +fn manifest_version(manifest: &Path) -> Option<String> {
 +    installed_version(manifest)
 +}
@@ -85,10 +91,10 @@ index f216938d..a0fde60f 100644
  fn installed_version(manifest: &Path) -> Option<String> {
      let text = std::fs::read_to_string(manifest).ok()?;
      let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-@@ -157,6 +223,42 @@ mod tests {
+@@ -157,6 +229,42 @@ mod tests {
          let _ = std::fs::remove_dir_all(mods);
      }
-
+ 
 +    #[test]
 +    fn installs_a_root_dll_with_the_embedded_manifest() {
 +        let root = temp("external");
