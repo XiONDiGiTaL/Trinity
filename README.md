@@ -186,7 +186,7 @@ They back `nxp.input` and `nxp.capture` in a host and are tested directly (`host
 
 | Host | Launcher | Code-mod API at the tested version | Trinity integration |
 | --- | --- | --- | --- |
-| EmblemWeave | Native egui / Rust | `NxModApi` 6 in the installed runtime; 4 in the development runtime | Native Trinity page; compatibility adapter; NXP panel registered |
+| EmblemWeave | Native egui / Rust | `NxModApi` 6 | Native Trinity page; compatibility adapter; NXP panel registered |
 | fefw-recomp 0.2.13 | Tauri 2 / Vite | `NxModApi` 6 | Host-styled Tauri page adapter; Trinity Core loaded headless (API 3 has no panel slot) |
 | ObeliskChamber 0.3.2 | Tauri 2 / Vite | `NxModApi` 6 | Panel-styled Tauri page adapter; Trinity Core loaded headless with its panel registered |
 
