@@ -7,6 +7,11 @@ a throwaway repository, checks out only the files the patch touches and runs
 `git apply --check`, so a corrupt patch or a base that has moved fails here
 instead of rotting quietly.
 
+Each entry also names the page that records the base for a person applying the
+patch (`documented_in`). That page must name the same commit: a guide that sends
+a reader to a commit the manifest does not use fails here, even when the patch
+still applies.
+
 Run from the repository root:
 
     python tools/check_patches.py
@@ -58,7 +63,7 @@ def load_manifest():
     if not isinstance(entries, dict) or not entries:
         raise CheckError(f"{MANIFEST.name} has no patches object")
     for name, entry in entries.items():
-        for key in ("repository", "commit", "base"):
+        for key in ("repository", "commit", "base", "documented_in"):
             if not isinstance(entry.get(key), str) or not entry[key]:
                 raise CheckError(f"{MANIFEST.name}: {name} has no {key}")
     on_disk = {path.name for path in PATCHES.glob("*.patch")}
@@ -111,7 +116,31 @@ def fetch_base(work, entry):
         raise CheckError(f"base resolved to {head[:12]}, expected {entry['commit'][:12]}")
 
 
-def check(entry, patch, work):
+def check_documented(name, entry):
+    """The guide that records this base must name its commit.
+
+    `bases.json` says what the check fetches; `documented_in` says what a person
+    reads before applying the patch. When the two name different commits, the
+    guide sends the reader to a commit the patch was not cut against.
+    """
+    relative = entry["documented_in"]
+    page = (ROOT / relative).resolve()
+    try:
+        page.relative_to(ROOT)
+    except ValueError:
+        raise CheckError(f"{relative} is outside the repository") from None
+    if not page.is_file():
+        raise CheckError(f"{relative} is missing")
+    text = page.read_text(encoding="utf-8", errors="replace").lower()
+    commit = entry["commit"].lower()
+    if commit not in text:
+        raise CheckError(
+            f"{relative} does not name {commit}, the base recorded for {name}"
+        )
+
+
+def check(name, entry, patch, work):
+    check_documented(name, entry)
     fetch_base(work, entry)
     for path in touched_paths(patch):
         present = git("cat-file", "-e", f"FETCH_HEAD:{path}", cwd=work, check=False)
@@ -165,7 +194,7 @@ def main(argv=None):
         for name in selected:
             entry = entries[name]
             try:
-                check(entry, PATCHES / name, workroot / name)
+                check(name, entry, PATCHES / name, workroot / name)
             except CheckError as error:
                 failures += 1
                 report(name, entry, error)
@@ -179,7 +208,7 @@ def main(argv=None):
 
     if failures:
         print(
-            f"patch-check: {failures} of {len(selected)} patch(es) do not apply to their base",
+            f"patch-check: {failures} of {len(selected)} patch(es) failed their checks",
             file=sys.stderr,
         )
         return 1

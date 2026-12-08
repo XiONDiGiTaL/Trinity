@@ -201,15 +201,18 @@ Each patch is cut against a recorded base, listed in
 
 | Patch | Base |
 | --- | --- |
-| `fefw-launcher.patch` | fefw-recomp `v0.2.13`, `bab923d` |
-| `fefw-launcher-plugin-discovery.patch` | fefw-recomp `v0.2.13`, `bab923d` |
-| `obelisk-launcher.patch` | ObeliskChamber `v0.3.2`, `37a5718` |
-| `obelisk-launcher-plugin-discovery.patch` | ObeliskChamber `v0.3.2`, `37a5718` |
-| `emblemweave-plugin-discovery.patch` | EmblemWeave `14acd796^`, `7652aaf` |
+| `fefw-launcher.patch` | fefw-recomp `v0.2.13`, `bab923d981d867c72883be132410f9fc16d17c67` |
+| `fefw-launcher-plugin-discovery.patch` | fefw-recomp `v0.2.13`, `bab923d981d867c72883be132410f9fc16d17c67` |
+| `obelisk-launcher.patch` | ObeliskChamber `v0.3.2`, `37a5718ac540c2ca4f888b2fbfde7f95c07036ca` |
+| `obelisk-launcher-plugin-discovery.patch` | ObeliskChamber `v0.3.2`, `37a5718ac540c2ca4f888b2fbfde7f95c07036ca` |
+| `emblemweave-plugin-discovery.patch` | EmblemWeave `14acd796^`, `7652aaf24ebd04480dcca75eb577bbb8cd353381` |
 
 `python tools/check_patches.py` fetches each base, checks out the files the
-patch touches and runs `git apply --check`. The `Launcher patches` workflow
-runs it when a patch changes and once a week, so a stale or corrupt patch
-fails there instead of rotting. The Tauri patches install a byte-identical
+patch touches and runs `git apply --check`. The same run reads the page each
+entry's `documented_in` names and fails when that page does not name the commit,
+so a guide cannot drift from the manifest the way one did before. The
+`Launcher patches` workflow runs it when a patch, the checker, this page's
+guides under `hosts/launchers/` or the workflow itself changes, and once a week,
+so a stale or corrupt patch fails there instead of rotting. The Tauri patches install a byte-identical
 copy of [`plugin_discovery.rs`](plugin_discovery.rs); the EmblemWeave patch
 widens that host's own `EXTERNAL_PATHS` list to the same twelve placements.
