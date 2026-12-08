@@ -7,8 +7,12 @@ frame and gold rules.
 
 ## Apply to an upstream checkout
 
-Tested against ObeliskChamber launcher 0.3.2 at commit
-`dc0b316452dbdc621525e28a9f28cf0cb2c15148`.
+Tested against ObeliskChamber launcher 0.3.2 at tag `v0.3.2`, commit
+`37a5718ac540c2ca4f888b2fbfde7f95c07036ca`. The base is recorded for both
+Obelisk patches in [`integrations/patches/bases.json`](../../../integrations/patches/bases.json),
+and `tools/check_patches.py` fetches it and runs `git apply --check` there.
+An earlier revision of this page named `dc0b316`, a local build commit that is
+not on the public repository; fetch `v0.3.2` instead.
 
 From the Trinity repository root:
 
