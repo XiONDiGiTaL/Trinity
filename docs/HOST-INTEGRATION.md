@@ -16,7 +16,9 @@ The launcher keeps its existing pages, navigation, visual language and update pa
 | Platform | Archive | Payload |
 | --- | --- | --- |
 | Windows x64 | `Trinity-v<version>-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` |
-| Linux x64 | `Trinity-v<version>-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so`, `include/nxp/nxp.h` and `include/trinity/*.h` |
+| Linux x64 | `Trinity-v<version>-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` |
+
+Both archives also carry the same plugin-author files inside `TrinityCore`: `include/nxp/nxp.h`, `include/trinity/registry.h`, `include/trinity/registry_client.h` and the helper source `src/registry_client.cpp`. A plugin can compile against an installed payload on either platform.
 
 Every release also publishes `SHA256SUMS` and `release.json`. `plugin.json` inside `TrinityCore` carries the plugin id, semantic version, NXP ABI range, supported host ids and entry paths.
 
@@ -168,9 +170,9 @@ Keep the launcher alive when a plugin is missing or incompatible. A disabled ent
 
 ## 10. Preserve the host interface
 
-The Tauri adapters in `hosts/launchers/` add one page module, one `PAGES` entry, one navigation label and a CSS import. The EmblemWeave adapter adds one page variant and one navigation group in the host's own egui tree. Neither replaces an existing page or changes the host's design tokens.
+The Tauri adapters in `hosts/launchers/` add one page module, one `PAGES` entry, one navigation label and a CSS import. EmblemWeave's egui launcher draws Trinity as a folded section of its Mods page instead: no page variant and no navigation group, and its own tests assert that Trinity has no sidebar destination. Neither host replaces an existing page or changes its design tokens.
 
-The shared page reads `shared/catalog.json` and `shared/prefixes.json`. Treat them as read-only inputs. If a host embeds a snapshot, refresh it with `integrations/sync-trinity.ps1` and rebuild; do not edit the snapshot by hand.
+The shared page reads `shared/catalog.json` and `shared/prefixes.json`. Treat them as read-only inputs. `integrations/sync-trinity.ps1` copies them and the adapter into the fefw-recomp and ObeliskChamber checkouts (`-FefwRoot`, `-ObeliskRoot`); EmblemWeave embeds its own copies as `apps/emblemweave/src/pages/trinity_catalog.json` and `trinity_prefixes.json` and is refreshed in that checkout. Do not edit a snapshot by hand.
 
 ## 11. Verification checklist
 
@@ -184,13 +186,13 @@ Use the same evidence levels as [COMPATIBILITY.md](COMPATIBILITY.md):
 6. **Observed:** the panel is drawn, a setting persists, or the frame callback runs.
 7. **Gameplay:** a save, turn or other game action is exercised. Trinity does not currently change game state; this step is for the mod being tested.
 
-For a drop-in package, add a discovery check before load: put the payload beside the launcher and under `plugins/`, launch the host, and confirm the staged `TrinityCore/exefs/Trinity.dll` matches the supplied hash. A launcher-level copy alone is not a load result; the runtime log must still show `Trinity Core 0.2.0 on <host>`.
+For a drop-in package, add a discovery check before load: put the payload beside the launcher and under `plugins/`, launch the host, and confirm the staged `TrinityCore/exefs/Trinity.dll` matches the supplied hash. A launcher-level copy alone is not a load result; the runtime log must still show `Trinity Core 0.3.0 on <host>`.
 
 Do not promote a host's status on a successful build alone. Record the exact host version, API version, artifact hash and log line.
 
 ## 12. Current host notes
 
-- **EmblemWeave:** API 4; `add_panel` and `panel_visible` are present. The installed 0.1.43 runtimes at `E:\EmblemWeave` and `X:\EmblemWeave` loaded the drop-in 0.2.0 payload, registered the Trinity panel and logged the host identity. The X runtime required a generated INI; its empty shader cache skipped translated draws.
+- **EmblemWeave:** `NxModApi` 6 in the current runtime; the 0.2.0 drop-in runs recorded API 4 on the same installs. `add_panel` and `panel_visible` are present at API 4 and later, so `nxp.ui` is exposed. The runtime's own `get_interface` also serves `nxp.host`, `nxp.input`, `nxp.capture` (only while a renderer is bound) and `nxp.render` at version 1. The installed 0.1.43 runtimes at `E:\EmblemWeave` and `X:\EmblemWeave` loaded the drop-in 0.2.0 payload, registered the Trinity panel and logged the host identity; the 30 November 2026 0.3.0 registry run reported `nxmod-api-6`. The X runtime required a generated INI; its empty shader cache skipped translated draws.
 - **fefw-recomp 0.2.13:** API 3; `add_panel` is absent. The plugin runs headless with settings, files and frame. API 4 is planned upstream and should expose the panel when it arrives.
 - **ObeliskChamber 0.3.2:** API 5; the packaged table's `open_list` slot overlaps the other ports' `add_panel`. The adapter's panel registration was observed headless. A native adapter should expose the list screen as an explicit `obeliskchamber.list` interface rather than infer it from the version.
 

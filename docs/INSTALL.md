@@ -11,8 +11,10 @@ and error handling.
 
 | Platform | Archive | Payload |
 | --- | --- | --- |
-| Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` plus `include/nxp/nxp.h` and `include/trinity/*.h` |
-| Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` plus `include/nxp/nxp.h` and `include/trinity/*.h` |
+| Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` |
+| Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` |
+
+Both archives also carry the plugin-author files inside `TrinityCore`: `include/nxp/nxp.h`, `include/trinity/registry.h`, `include/trinity/registry_client.h` and `src/registry_client.cpp`.
 
 `SHA256SUMS` sits beside the archives. The install helper downloads that file
 first and refuses an archive whose SHA-256 does not match:

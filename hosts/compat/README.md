@@ -9,7 +9,7 @@ It is the phase 0 bridge. It is not the final native host adapter.
 | Host capability | NXP interface |
 | --- | --- |
 | `log` | `NxpHostApi.log` |
-| `add_panel`, `panel_visible` on API 4 or 5 | `nxp.ui` |
+| `add_panel`, `panel_visible` on API 4 or later | `nxp.ui` |
 | `read_file`, `write_file` on API 3 or later | `nxp.settings` and `nxp.files` |
 | `on_frame` | `nxp.frame` |
 | loaded `Trinity.dll` / `libTrinity.so`, or native NxModApi v6 `get_interface` | `trinity.registry` |
@@ -58,5 +58,5 @@ The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it 
 - No structured diagnostics.
 - No exception guard around plugin callbacks.
 - No unload.
-- `add_panel` on ObeliskChamber API 5 is source-consistent but not runtime-verified in the packaged host.
+- On ObeliskChamber API 5 the packaged table's `open_list` occupies the slot the other ports use for `add_panel`. The adapter's panel registration is runtime-observed there (`docs/evidence/obelisk-runtime.log`), but the slot was not probed member by member.
 - Registry discovery is optional; a missing Trinity module returns `NULL`.
