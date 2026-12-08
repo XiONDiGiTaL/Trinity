@@ -253,6 +253,22 @@ source and adaptation notes are in
 The runtime runs were headless and ended at the `--max-seconds` deadline; they
 prove staging, loading and initialization, not panel drawing or gameplay.
 
+### 4b. UNBURGER retranslation
+
+The UNBURGER English retranslation (`v0.1.0`) is a RomFS and ExeFS mod, not a
+code mod: it ships `romfs/` message tables and one `exefs/<build ID>.ips`, and it
+uses no Trinity interface, so Trinity has nothing to load or adapt. EmblemWeave's
+launcher installs it through its normal mod path, recognises the Honorifics and
+No Honorifics variants, warns when both are switched on, and applies the IPS32
+patch to its own copy of `main` for build
+`DB93B0125F4850601D61C3EDDE012F8EB2ECFE77` (game version 1.0) only.
+
+Evidence level: **S** (the release's files and EmblemWeave's source), **C** (its
+tests install both published archives, compare every shipped path with the game's
+RomFS and parse and check the patch). **R** and **V**: N — no game session was
+played and no frame was seen. The format, the checks and the limitations are in
+EmblemWeave's `docs/UNBURGER.md`.
+
 ## 5. Verification ledger
 
 | Claim | Level | Evidence |
@@ -298,6 +314,8 @@ prove staging, loading and initialization, not panel drawing or gameplay.
 | Native EmblemWeave page | V | `emblemweave-trinity.png`, EmblemWeave 0.1.43 |
 | Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 9/9 on 30 November 2026; native harness and separate-module PASS |
 | Steam Deck or Proton compatibility | N | Not tested |
+| UNBURGER retranslation installs and is checked by the EmblemWeave launcher | S, C | Both `v0.1.0` archives; 522 shipped paths matched the game RomFS; IPS32 accepted for build `DB93B0125F4850601D61C3EDDE012F8EB2ECFE77` and refused for another build |
+| UNBURGER retranslation played in a game session | N | Not performed |
 | Gameplay changes | N | No gameplay interface |
 
 ## 6. Unknowns that matter
