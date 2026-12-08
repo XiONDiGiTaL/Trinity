@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "patches": {
+    "emblemweave-plugin-discovery.patch": {
+      "repository": "https://github.com/XiONDiGiTaL/EmblemWeave.git",
+      "commit": "7652aaf24ebd04480dcca75eb577bbb8cd353381",
+      "base": "EmblemWeave 14acd796^, before external discovery",
+      "documented_in": "integrations/launcher-plugins/README.md"
+    },
+    "fefw-launcher.patch": {
+      "repository": "https://github.com/metrist38/fefw-recomp.git",
+      "commit": "bab923d981d867c72883be132410f9fc16d17c67",
+      "base": "fefw-recomp v0.2.13 (launcher 0.2.13)",
+      "documented_in": "hosts/launchers/fefw/INTEGRATION.md"
+    },
+    "fefw-launcher-plugin-discovery.patch": {
+      "repository": "https://github.com/metrist38/fefw-recomp.git",
+      "commit": "bab923d981d867c72883be132410f9fc16d17c67",
+      "base": "fefw-recomp v0.2.13 (launcher 0.2.13)",
+      "documented_in": "integrations/launcher-plugins/README.md"
+    },
+    "obelisk-launcher.patch": {
+      "repository": "https://github.com/xinthefreefallxai/ObeliskChamber.git",
+      "commit": "37a5718ac540c2ca4f888b2fbfde7f95c07036ca",
+      "base": "ObeliskChamber v0.3.2 (launcher 0.3.2)",
+      "documented_in": "hosts/launchers/obelisk/INTEGRATION.md"
+    },
+    "obelisk-launcher-plugin-discovery.patch": {
+      "repository": "https://github.com/xinthefreefallxai/ObeliskChamber.git",
+      "commit": "37a5718ac540c2ca4f888b2fbfde7f95c07036ca",
+      "base": "ObeliskChamber v0.3.2 (launcher 0.3.2)",
+      "documented_in": "hosts/launchers/obelisk/INTEGRATION.md"
+    }
+  }
+}
