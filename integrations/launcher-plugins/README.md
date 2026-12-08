@@ -40,11 +40,15 @@ The first match wins:
 | 1 | `plugins/TrinityCore/exefs/Trinity.dll` |
 | 2 | `plugins/TrinityCore/lib/Trinity.dll` |
 | 3 | `plugins/TrinityCore/Trinity.dll` |
-| 4 | `plugins/Trinity.dll` |
-| 5 | `TrinityCore/exefs/Trinity.dll` |
-| 6 | `TrinityCore/lib/Trinity.dll` |
-| 7 | `TrinityCore/Trinity.dll` |
-| 8 | `Trinity.dll` |
+| 4 | `plugins/exefs/Trinity.dll` |
+| 5 | `plugins/lib/Trinity.dll` |
+| 6 | `plugins/Trinity.dll` |
+| 7 | `TrinityCore/exefs/Trinity.dll` |
+| 8 | `TrinityCore/lib/Trinity.dll` |
+| 9 | `TrinityCore/Trinity.dll` |
+| 10 | `exefs/Trinity.dll` |
+| 11 | `lib/Trinity.dll` |
+| 12 | `Trinity.dll` |
 
 On Linux the payload name is `libTrinity.so` in the same `exefs/`, `lib/` and
 package-root positions. The `exefs/` spelling is kept because it is the existing

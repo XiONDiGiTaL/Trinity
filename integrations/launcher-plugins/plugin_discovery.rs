@@ -10,10 +10,16 @@
 //!
 //! ```text
 //! <launcher>/plugins/TrinityCore/exefs/Trinity.dll
+//! <launcher>/plugins/TrinityCore/lib/Trinity.dll
 //! <launcher>/plugins/TrinityCore/Trinity.dll
+//! <launcher>/plugins/exefs/Trinity.dll
+//! <launcher>/plugins/lib/Trinity.dll
 //! <launcher>/plugins/Trinity.dll
 //! <launcher>/TrinityCore/exefs/Trinity.dll
+//! <launcher>/TrinityCore/lib/Trinity.dll
 //! <launcher>/TrinityCore/Trinity.dll
+//! <launcher>/exefs/Trinity.dll
+//! <launcher>/lib/Trinity.dll
 //! <launcher>/Trinity.dll
 //! ```
 //!
