@@ -9,6 +9,11 @@ Tested against fefw-recomp launcher 0.2.13 at tag `v0.2.13`, commit
 `bab923d981d867c72883be132410f9fc16d17c67`. The same patch applies to the
 current 0.3.0 source because the patched lines are unchanged.
 
+The base is recorded in [`integrations/patches/bases.json`](../../../integrations/patches/bases.json),
+and `tools/check_patches.py` fetches it and runs `git apply --check` there. The
+same run fails when this page does not name that commit, so the guide and the
+manifest cannot disagree without a red check.
+
 From the Trinity repository root:
 
 ```powershell
