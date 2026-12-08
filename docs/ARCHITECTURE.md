@@ -29,11 +29,13 @@ Host runtime
 Plugin
   init / shutdown
   nxp.ui / nxp.settings / nxp.files / nxp.frame
+  nxp.input / nxp.capture / nxp.render
         |
         | separate process, files only
         v
 Launcher
   scan / validate / install / enable / disable / explain
+  optionally composes assets through trinity-modweave
 ```
 
 The launcher never loads plugin code. The runtime never trusts the launcher's manifest as an ABI proof. The manifest describes a package; the loaded descriptor proves what the module exports.
@@ -94,6 +96,9 @@ The current interfaces are all version 1:
 | `nxp.frame` | one per-presented-frame callback |
 | `nxp.host` | host identity, ABI version and capabilities |
 | `nxp.nxmod` | the host's exact `NxModApi` table (version-then-size), not a wrapper |
+| `nxp.input` | `hold`, `release` and the optional `mouse_delta`, `pad`, `key_down` readers; one exclusive holder per process |
+| `nxp.capture` | `request_png` and `status`: an asynchronous write of the presented frame, pending then written or failed |
+| `nxp.render` | `capabilities`, `frame_info`, `set_grade`, `clear_grade`: host-owned effects, no GPU handle crosses the boundary |
 | `trinity.registry` | provider-owned interface publication, lookup, enumeration, withdrawal and diagnostics |
 
 ## 5. Lifecycle
@@ -302,6 +307,13 @@ Code signing, a reviewed registry and automatic revocation are future work.
 | Host harness | `tests/nxp_host_test.cpp` | Implemented |
 | Linux x64 binary | `build-linux/libTrinity.so` | Built; ELF and export checks plus the native harness pass |
 | Manifest validator | `tools/validate_plugin.py` | Implemented |
+| ModWeave contract | `include/trinity/modweave.h` | v1 implemented |
+| ModWeave engine | `src/modweave/` (static library `trinity_modweave`) | Implemented; composed from a host or the CLI |
+| ModWeave CLI | `tools/modweave/main.cpp` | Implemented; EmblemWeave's launcher invokes `trinity-modweave compose` |
+| Host input ownership | `hosts/input/` | Implemented; tested by `host_input_ownership` |
+| Host capture queue | `hosts/capture/` | Implemented; tested by `host_capture_requests` |
+| Input and capture example | `examples/nxp_input_test/` | Implemented; the host harness drives hold, capture and release |
+| Installer and packager | `tools/install_trinity.py`, `tools/package_release.py` | Implemented |
 | Prefix core | `shared/prefix-core.mjs` | Implemented |
 | Catalog | `shared/catalog.json` | Source of truth for launcher listings |
 | Launcher surface | `ui/` | Shared content and styling hooks |
@@ -318,3 +330,25 @@ Code signing, a reviewed registry and automatic revocation are future work.
 5. The ownership and shape of a future gameplay interface.
 6. ARM64 Linux support and its toolchain.
 7. Whether package signing is required before a public registry exists.
+
+## 16. ModWeave: host-side asset composition
+
+ModWeave is a second, independent contract in this repository. It does not run inside the game and a plugin never
+sees it: a launcher calls it when several switched-on mods edit the same game asset.
+
+| Boundary | Owner |
+| --- | --- |
+| Discovery, orchestration, rebuilds, presentation | The host |
+| Asset identity, adapters, change representation, comparison, conflicts, determinism, provenance | Trinity |
+
+An asset is identified by canonical game path, the SHA-256 of the baseline bytes, the game id and the adapter
+name/version/format, so two files with the same name are never assumed equal. Adapters are the only format-aware
+component; `fixed-record` is manifest-driven and `byte-region` is a byte-level fallback that must be allowed
+explicitly. The engine diffs every mod against the same baseline, groups changes by `record/field`, refuses
+`overlapping-field` writes, applies through the adapter, validates, then hashes. Mods are canonically ordered and
+writes sorted by offset, so the same inputs produce the same bytes and the same fingerprint; the cache stores output
+under that fingerprint and verifies the stored hash on load. It links as the static library `trinity_modweave` and
+runs as `trinity-modweave compose`.
+
+See [`MODWEAVE.md`](MODWEAVE.md) for the conflict classes, resolution options and the measured
+Firebird's Weave / Weapon Durability case.

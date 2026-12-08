@@ -230,12 +230,14 @@ be got wrong silently:
 6. **Verification without a window.** Capture and input can be tested headless.
    A render effect cannot, so the acceptance test for `nxp.render` v1 has to
    include one host window run per host.
-7. **Naming and version.** `nxp.render` v1 is a placeholder; the name should not
-   be reserved in `nxp.h` until the design above is settled.
+7. **Naming and version.** Resolved after this list was written: `nxp.render` v1
+   is in `nxp.h` and implemented by a host (section 10). The name and version
+   are part of the ABI now.
 
 ## 8. Recommendation
 
-Keep researching; do not finalise. The concrete next steps, in order:
+This section records the research that preceded section 10; steps 1 to 3 were
+carried out there. The remaining acceptance criterion is one window run per host:
 
 1. Get one host to expose a *minimal experimental* callback that only reports
    frame end with dimensions and colour format (no handles, no drawing). That

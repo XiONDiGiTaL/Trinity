@@ -4,198 +4,415 @@
 
 # Trinity
 
-### Unified Code Mods Plugin
+**A shared code-mod contract for three independent *Fire Emblem: Fortune's Weave* projects.**
 
-**Three Houses. One Vision.**
+Trinity is a native plugin framework. It gives compatible code mods one versioned C ABI instead of a separate build per
+launcher, and it gives host projects one place to load, sandbox and draw those mods. It also ships a format-independent
+asset-composition engine, ModWeave, that hosts can call when two mods edit the same game file.
 
-Trinity is a unified code-mod plugin for three independent *Fire Emblem: Fortune's Weave* projects:
+Trinity is not a launcher, a mod manager, a game runtime or a fork of any host project. Each host keeps its own shell,
+input model, settings, release path and identity.
 
-- [EmblemWeave](https://github.com/XiONDiGiTaL/EmblemWeave)
-- [fefw-recomp](https://github.com/metrist38/fefw-recomp)
-- [ObeliskChamber](https://github.com/xinthefreefallxai/ObeliskChamber)
+| Project | Role |
+| --- | --- |
+| [EmblemWeave](https://github.com/XiONDiGiTaL/EmblemWeave) | egui/Rust launcher plus the Windows game runtime that loads and draws code mods |
+| [fefw-recomp](https://github.com/metrist38/fefw-recomp) | Tauri/Vite launcher and its recompiled game runtime |
+| [ObeliskChamber](https://github.com/xinthefreefallxai/ObeliskChamber) | Tauri/Vite launcher and its recompiled game runtime |
 
-It provides a shared code-mod compatibility layer and plugin interface, so a compatible code mod can target one contract instead of maintaining a separate implementation for every launcher. Each launcher keeps its own design, functionality and identity. Trinity connects their code-mod systems through a shared interface and host-specific integration.
+Trinity is maintained in this repository. The three hosts remain their own work.
 
-Trinity is not a replacement launcher, a mod manager or a fork of any host project.
+## Table of contents
+
+- [Project status](#project-status)
+- [What Trinity provides](#what-trinity-provides)
+- [Architecture](#architecture)
+- [NXP interfaces](#nxp-interfaces)
+- [Plugin-to-plugin registry](#plugin-to-plugin-registry)
+- [ModWeave](#modweave)
+- [Host services](#host-services)
+- [Supported hosts](#supported-hosts)
+- [Platforms](#platforms)
+- [Installation](#installation)
+- [Building from source](#building-from-source)
+- [Testing](#testing)
+- [Using Trinity in a plugin](#using-trinity-in-a-plugin)
+- [Configuration](#configuration)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations](#known-limitations)
+- [Project structure](#project-structure)
+- [Documentation](#documentation)
+- [Contributing](#contributing)
+- [Credits](#credits)
+- [License](#license)
+
+## Project status
+
+Current release: **0.3.0**. The public ABI is **NXP v1**, `trinity.registry` is version 1, the ModWeave contract is
+`kApiVersion` 1, and the compatibility adapter supports `NxModApi` tables 3, 4, 5 and 6.
+
+Support is claimed only at the level that was actually observed:
+
+| Level | Meaning |
+| --- | --- |
+| Compiled | The target builds and links. |
+| Loaded | A host runtime loaded the module and `init` returned success. |
+| Rendered | A panel was drawn in a host window. |
+| Played | A mod changed something during gameplay. |
+
+A build is not a load, a load is not a render, and a render is not gameplay. The authoritative record, with the exact
+tested host versions and the evidence for each row, is [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Anything older in
+this repository is history, not a status claim.
 
 ## What Trinity provides
 
-| Capability | What it means for a code mod |
+| Capability | Detail |
 | --- | --- |
-| One plugin interface | A versioned C ABI (`NXP`) with a single discovery entry point and optional interfaces for host identity (`nxp.host`), the underlying `NxModApi` bridge (`nxp.nxmod`), settings, files, frames and a native panel. |
-| Existing mod compatibility | A compatibility adapter maps the documented `NxModApi` 3, 4, 5 and 6 tables. Existing `nxmod_init` mods keep loading; no host API version has to change. |
-| Host-owned interface | The plugin supplies content; the host draws it with its own fonts, spacing, colours, input model and controller navigation. Each launcher remains visually itself. |
-| Shared services | Persisted per-plugin settings, plugin-scoped files and an optional per-frame callback, with capability checks so a plugin degrades cleanly when a host lacks an interface. |
-| Plugin-to-plugin registry | `trinity.registry` lets independent code mods publish and consume versioned, provider-owned tables without linking to one another. The service is optional, process-wide and available through both NXP and legacy NxModApi discovery. |
-| Collision-free names | A prefix registry reserves `trinity.`, `nxp.` and each host's namespace. The runtime registry additionally allows a canonical third-party `<owner>.<project>` provider to claim its own names, while host and reserved prefixes stay protected. |
-| Prebuilt releases | Windows x64 `Trinity.dll` and Linux x64 `libTrinity.so`, published with `SHA256SUMS` and a dependency-free installer. Launcher developers do not need to build Trinity to consume it. |
-| Evidence-based support | The compatibility matrix records the exact level reached for each host: compiled, loaded, observed, visually inspected or gameplay-tested. |
+| One plugin contract | A C ABI (`include/nxp/nxp.h`) with a single discovery entry point, `nxp_get_plugin`, and optional interface tables discovered by name and version. |
+| Existing mods keep working | The compatibility adapter (`hosts/compat/nxmod_adapter.cpp`) maps `NxModApi` 3–6 onto NXP, so an existing `nxmod_init` mod loads beside NXP plugins without a host API change. |
+| Host-owned user interface | A plugin supplies content and ordering; the host owns fonts, colours, spacing, clipping, keyboard, mouse and controller navigation. |
+| Shared services | Persisted per-plugin settings, plugin-scoped files, a per-frame callback, input lending, asynchronous frame capture and host-owned render effects. |
+| Plugin-to-plugin registry | `trinity.registry`: process-wide, provider-owned, versioned tables so independent mods can publish and consume interfaces without linking to each other. |
+| ModWeave | Composition of several mods' edits to one game asset, with conflict classes, determinism, a cache and provenance; usable as a static library or the `trinity-modweave` CLI. |
+| Prefix policy | Canonical `<owner>.<project>` names; `trinity.` and `nxp.` are reserved, and host prefixes stay protected. |
+| Prebuilt releases | Windows x64 `Trinity.dll` and Linux x64 `libTrinity.so`, published with `SHA256SUMS` and `release.json`; consuming the binaries needs no compiler. |
+| Evidence-based support | Every claim names the level reached and the host version it was reached on. |
 
-The compatibility adapter is the bridge that makes current hosts work without a runtime rewrite. A native host adapter can expose the same NXP contract directly later. See [docs/NXP.md](docs/NXP.md), [docs/REGISTRY.md](docs/REGISTRY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Architecture
 
-## Supported launcher projects
+```text
+Launcher process                         Game runtime process
+  scan / validate / install                loader finds the module
+  enable / disable / explain                 -> resolve nxp_get_plugin
+  read plugin.json, never load code          -> validate descriptor (ABI, size)
+  optionally call trinity-modweave           -> optional nxmod_early (adapter)
+        |                                    -> build NxpHostApi + interfaces
+        | files only                         -> registry exists once loaded
+        v                                    -> plugin init(host)
+   data/play/mods/ or mods/                     -> panel / frame / settings
+        ------------------------------------->        |
+                                                     v
+                                             host draws the panel in its
+                                             own UI over the game
+```
 
-| Project | Launcher | Code-mod API at the tested version | Trinity integration |
+Four rules shape the design:
+
+1. The host owns its process, UI, game state and update path.
+2. A plugin declares what it needs and degrades when a host lacks an interface.
+3. Existing `NxModApi` mods keep working through the compatibility adapter.
+4. Every compatibility claim names the level verified, not the level hoped for.
+
+The launcher never loads plugin code. The runtime never treats a launcher manifest as proof of an ABI. Modules are not
+unloaded: an update takes effect on restart, and that is why the adapter's bindings and registry tables can be
+process-lifetime. Details, threading rules and the versioning policy are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## NXP interfaces
+
+All interfaces are version 1 and every table starts with `size` and `version`. A host returns the requested version, a
+compatible later one, or `NULL`; a missing optional interface is not an initialization failure. A plugin must check the
+capability bits, the table size and each function pointer it uses.
+
+| Interface | Purpose | Availability |
+| --- | --- | --- |
+| `nxp.ui` | Add a panel, query whether it is visible, draw through the v1 canvas | Hosts with a panel slot (`NxModApi` 4+) |
+| `nxp.settings` | Integer and string get/set, flush | Compatibility adapter and native adapters |
+| `nxp.files` | Read and write files inside the plugin directory | Compatibility adapter and native adapters |
+| `nxp.frame` | One callback per presented frame | Compatibility adapter and native adapters |
+| `nxp.host` | Host identity, ABI version, capabilities, log, game language | Every host |
+| `nxp.nxmod` | The host's exact `NxModApi` table, not a wrapper | Hosts that expose `get_interface` |
+| `nxp.input` | Lend controller/keyboard/mouse input to one plugin at a time | Hosts that implement input ownership |
+| `nxp.capture` | Queue a PNG capture of the presented frame and poll its status | Hosts with a bound renderer |
+| `nxp.render` | Host-owned frame effects: a colour grade and picture controls | Hosts that advertise render capability |
+| `trinity.registry` | Publish, look up, enumerate and withdraw versioned tables | Whenever the Trinity module is loaded |
+
+The interface reference with signatures, ordering rules and examples is [docs/NXP.md](docs/NXP.md). `nxp.input`,
+`nxp.capture` and `nxp.render` are documented there and in [docs/RENDERING.md](docs/RENDERING.md).
+
+## Plugin-to-plugin registry
+
+`trinity.registry` is one process-wide service owned by the loaded `Trinity.dll` / `libTrinity.so`. No plugin embeds a
+second table. Reach it through `host->get_interface(host, "trinity.registry", 1)` or the exported
+`trinity_get_interface`; the client in `src/registry_client.cpp` finds the already-loaded module and never loads a second
+copy.
+
+First registration of a name wins; an identical repeat is idempotent and any other collision is rejected. Lookup takes a
+minimum compatible version, enumeration supports capacity and stride, withdrawal is owner-only, and returned table
+pointers and registry strings stay valid for the process lifetime. Registration is possible from `nxmod_early` only when
+Trinity is already loaded, which depends on folder order; otherwise the provider retries at `nxmod_init`.
+
+Full ABI, result codes and complete C examples: [docs/REGISTRY.md](docs/REGISTRY.md).
+
+## ModWeave
+
+ModWeave composes several mods' independent edits to one game asset, refuses when they are not independent, and records
+what it did. A host owns discovery, orchestration and presentation; Trinity owns asset identity, adapters, change
+representation, three-way comparison, conflicts, determinism and provenance.
+
+| Piece | Location |
+| --- | --- |
+| Public contract | `include/trinity/modweave.h` |
+| Engine and adapters | `src/modweave/engine.cpp`, `src/modweave/adapters.cpp` |
+| Static library | `trinity_modweave` |
+| Host front end | `trinity-modweave compose …` (`tools/modweave/main.cpp`) |
+| Test | `tests/modweave_test.cpp` (`ctest -R modweave`) |
+
+An asset is identified by canonical game path, the SHA-256 of the baseline bytes, the game id and the adapter
+name/version/format, so two files with the same name are never assumed equal. Two adapters ship: `fixed-record` (a
+manifest-driven table of fixed-size records with declared fields and an optional key) and `byte-region` (maximal runs of
+differing bytes, refused unless binary regions are explicitly allowed). Conflicts are classified as `compatible`,
+`identical`, `overlapping-field`, `structural`, `different-base`, `missing-baseline`, `unsupported-format`,
+`invalid-modification` or `ambiguous`; everything except the first two blocks composition until resolved. Output is
+deterministic: mods are canonically ordered, writes are sorted by offset, and the fingerprint covers every input that
+changes the result. The cache writes `<fingerprint>.bin` and `.json` through a temporary file and rename, and verifies the
+stored output hash on load.
+
+EmblemWeave's launcher invokes the CLI instead of linking C++, which keeps the engine in Trinity. The measured
+Firebird's Weave / Weapon Durability case and the exact refusal text are in [docs/MODWEAVE.md](docs/MODWEAVE.md).
+
+## Host services
+
+Not every host-side rule belongs in an interface table. Two small services are reusable as plain C++:
+
+| Service | Location | Responsibility |
+| --- | --- | --- |
+| Input ownership | `hosts/input/input_owner.{h,cpp}` | One exclusive holder at a time, idempotent hold, owner-only release, release on shutdown or failed init. |
+| Capture requests | `hosts/capture/capture_queue.{h,cpp}` | Queue a PNG request, hand it a stable id, move it pending → written/failed exactly once, remember recent requests. |
+
+They back `nxp.input` and `nxp.capture` in a host and are tested directly (`host_input_ownership`,
+`host_capture_requests`) without needing a game.
+
+## Supported hosts
+
+| Host | Launcher | Code-mod API at the tested version | Trinity integration |
 | --- | --- | --- | --- |
-| [EmblemWeave](https://github.com/XiONDiGiTaL/EmblemWeave) | Native egui / Rust | `NxModApi` 6 in the installed 0.1.43 runtime; 4 in the development runtime | Native Trinity page in the host tree; NXP compatibility adapter loaded by the development runtime and the Trinity panel registered. The installed runtime also loaded the 0.3.0 payload on API 6. |
-| [fefw-recomp](https://github.com/metrist38/fefw-recomp) | Tauri 2 / Vite | `NxModApi` 3 in 0.2.13; API 4 planned upstream | Host-styled Tauri page adapter and patch; Trinity Core 0.2.0 loaded headless on API 3, where no panel slot exists. |
-| [ObeliskChamber](https://github.com/xinthefreefallxai/ObeliskChamber) | Tauri 2 / Vite | `NxModApi` 5 | Panel-styled Tauri page adapter and patch; Trinity Core 0.2.0 loaded headless on API 5 and registered its panel. |
+| EmblemWeave | Native egui / Rust | `NxModApi` 6 in the installed runtime; 4 in the development runtime | Native Trinity page; compatibility adapter; NXP panel registered |
+| fefw-recomp 0.2.13 | Tauri 2 / Vite | `NxModApi` 3 | Host-styled Tauri page adapter; Trinity Core loaded headless (API 3 has no panel slot) |
+| ObeliskChamber 0.3.2 | Tauri 2 / Vite | `NxModApi` 5 | Panel-styled Tauri page adapter; Trinity Core loaded headless with its panel registered |
 
-The launcher and the game runtime are separate processes. Trinity's launcher surface presents the shared catalog and prefix registry; the runtime plugin provides the interfaces. A launcher page does not prove that a plugin loads, and a plugin load does not prove gameplay.
+The launcher surface presents the catalog and prefix registry; the runtime module provides the interfaces and draws the
+panel. Status per host, with the evidence and the limits of each run, is [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+Captures of the launcher surface are in [docs/evidence/](docs/evidence/).
 
-## Trinity in each launcher
+## Platforms
 
-These are current captures of the installed launcher builds with the shared Trinity page open. The host styling, navigation, catalog and prefix registry are rendered by each launcher itself.
+| Platform | Artifact | Architecture | Runtime dependencies | Level reached |
+| --- | --- | --- | --- | --- |
+| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries; the x64 Microsoft C/C++ runtime (a bare system may need the VC++ Redistributable) | Built, loaded and initialized by EmblemWeave's installed runtime (API 6, 0.3.0) and by all three test hosts (0.2.0) |
+| Linux | `libTrinity.so` | ELF64 x86-64 | The standard `libstdc++`, `libgcc_s` and `libc` | Built; exports checked; loaded by the native `dlopen` harness |
 
-| EmblemWeave | fefw-recomp | ObeliskChamber |
-| --- | --- | --- |
-| <a href="docs/evidence/emblemweave-trinity.png"><img src="docs/evidence/emblemweave-trinity.png" width="280" alt="Trinity page in EmblemWeave"></a> | <a href="docs/evidence/launcher-fefw-trinity.png"><img src="docs/evidence/launcher-fefw-trinity.png" width="280" alt="Trinity page in fefw-recomp"></a> | <a href="docs/evidence/launcher-obelisk-trinity.png"><img src="docs/evidence/launcher-obelisk-trinity.png" width="280" alt="Trinity page in ObeliskChamber"></a> |
+The two artifacts are different binary formats; renaming one does not produce the other. **No Linux game launcher or game
+runtime has been tested.** Steam Deck and Proton are untested. The Linux result is a native harness result, not a game
+launch.
 
-These show the launcher surface, not the in-game Trinity panel. Runtime loading and its limits are recorded below and in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+## Installation
 
-## Compatibility status
+End users do not need a compiler, CMake, an SDK or Visual Studio. Take the archive for the platform from
+[Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0):
 
-| Host | Verified | Not yet verified |
-| --- | --- | --- |
-| EmblemWeave (development runtime, API 4; 0.2.0 runs) | Windows x64 DLL loaded and initialized alongside two published code mods; demo panel rendered under F1 > Advanced > Mods; Trinity panel registration and prefix checks logged; settings persisted through the adapter. | A windowed capture of the Trinity 0.2.0 panel; any save, turn or gameplay action. |
-| EmblemWeave (installed 0.1.43 runtime, API 6; 0.3.0 run) | Windows x64 0.3.0 release DLL loaded and initialized; the example provider retried a pre-Trinity miss and published at `nxmod_init`; the NXP consumer read its three-character table (`Alear`); a second probe run rejected a conflict, withdrew the provider and observed the generation change; Trinity panel registration logged. | Visual panel, settings interaction or gameplay. |
-| fefw-recomp 0.2.13 (API 3) | Windows x64 DLL loaded and initialized headless with the same two published mods; first frame reached; settings files created. | A panel (API 3 has no `add_panel` slot); any save, turn or gameplay action. |
-| ObeliskChamber 0.3.2 (API 5) | Windows x64 DLL loaded and initialized headless with the same two published mods; panel registered; first frame reached. | Drawing or interacting with the panel; any save, turn or gameplay action. |
-| Linux x64 | `libTrinity.so` builds as ELF64 x86-64, exports the NXP, legacy-adapter and registry entry points, and passes the native `dlopen` host and separate-module harnesses. | Any Linux game launcher or game runtime; Steam Deck and Proton are untested. |
-
-Both installed EmblemWeave 0.1.43 runtimes (`E:\EmblemWeave` and
-`X:\EmblemWeave`) loaded the launcher-staged 0.2.0 payload on API 4. The X runtime
-needed a generated INI and had an empty shader cache, so that run proves loading
-and initialization, not rendering or gameplay.
-
-The 0.3.0 package adds `trinity.registry`. The official Windows x64 payload
-has now been loaded by the installed EmblemWeave runtime at `E:\EmblemWeave`
-in a headless 20-second run. The host reported `nxmod-api-6`; the example
-provider's early lookup missed before Trinity loaded, its `nxmod_init` retry
-published `example.provider.roster` v1 with three entries, and the NXP consumer
-read `3 character(s), first=Alear`. The panel registered but was not drawn; no
-settings interaction, save, turn or gameplay action was exercised. The 0.2.0/API 4 results
-above remain separate.
-
-The registry is compiled and exercised on Windows x64 and Linux x64 by a separate provider/consumer module harness. That proves native module discovery and lookup. The 30 November 2026 EmblemWeave run adds one game-runtime provider/consumer session; no 0.3.0 session exists yet for fefw-recomp or ObeliskChamber. See [docs/REGISTRY.md](docs/REGISTRY.md) and the registry rows in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-
-Compilation is not loading. Loading is not rendering. Rendering is not gameplay. The full evidence ledger is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-
-## Installation and downloads
-
-The current release is [Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0).
-
-| Platform | Release asset | Payload |
+| Platform | Asset | Payload |
 | --- | --- | --- |
 | Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` plus the NXP and registry headers |
 | Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` plus the NXP and registry headers |
 
-`SHA256SUMS` and `release.json` sit beside the archives. Verify the archive before extracting; the installer does this automatically. End users do not need Visual Studio, CMake, a compiler, an SDK or any other development tool to install Trinity.
+`SHA256SUMS` and `release.json` sit beside the archives; verify before extracting.
 
-For fefw-recomp and ObeliskChamber, the dependency-free installer writes only `<host>/mods/TrinityCore`:
+For fefw-recomp and ObeliskChamber the dependency-free installer writes only `<host>/mods/TrinityCore`:
 
 ```powershell
 python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.3.0
 python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.3.0
 ```
 
-Launcher builds with drop-in discovery also accept a payload beside their own executable or under `plugins/`. For example, either `E:\EmblemWeave\Trinity.dll` or `E:\EmblemWeave\plugins\Trinity.dll` is staged into `data/play/mods`; the same root/`plugins` layouts work for fefw-recomp and ObeliskChamber. The launcher stages the DLL and the game runtime loads it, so no loader change is needed. The prepared module and host patches are in [integrations/launcher-plugins](integrations/launcher-plugins/README.md).
+Launchers with drop-in discovery also accept a payload beside their own executable or under `plugins/`; for EmblemWeave
+the module is staged into `data/play/mods` (or `%APPDATA%\EmblemWeave\play\mods`). A drop-in DLL takes precedence over an
+embedded payload. Offline bundles, host bundles and checksum verification are in [docs/INSTALL.md](docs/INSTALL.md);
+the host-side hookup is in [integrations/launcher-plugins](integrations/launcher-plugins/README.md).
 
-For EmblemWeave, a drop-in DLL takes precedence over the embedded Windows payload. Without one, builds that include the integration embed the payload and install `TrinityCore` under `data/play/mods` (or `%APPDATA%\EmblemWeave\play\mods`) on first start. Existing settings are preserved across updates.
+## Building from source
 
-Release archives, offline installation, host bundles and checksum verification are documented in [docs/INSTALL.md](docs/INSTALL.md).
+Requirements: **CMake 3.20+**, **Ninja**, and a C++17 compiler. The compatibility adapter also needs the public host
+headers, which come from an EmblemWeave checkout; a native adapter that only includes `include/nxp/nxp.h` and
+`include/trinity/*.h` does not.
 
-## Existing code mod compatibility
+**Windows x64** — Visual Studio 2022+ with the `clang-cl`/`lld-link` binaries the workspace uses:
 
-Trinity is tested alongside the original binaries of two published code mods. They use `NxModApi` directly and do not pass through Trinity's NXP adapter; the result is coexistence under the same host loader, not a claim that they are NXP plugins.
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Trinity/tools/build-windows.ps1
+```
 
-| Mod | EmblemWeave (API 4) | fefw-recomp 0.2.13 (API 3) | ObeliskChamber 0.3.2 (API 5) |
-| --- | --- | --- | --- |
-| [Quicksave 1.0.0](https://gamebanana.com/mods/745602) | Loaded; `[Quick] ready`; found its save folder. No save or load action exercised. | Loaded; `[Quick] ready`; save folder not found in the headless profile. No save or load action exercised. | Loaded; `[Quick] ready`; save folder not found in the headless profile. No save or load action exercised. |
-| [Turn Control 0.3.0](https://gamebanana.com/mods/742827) | Loaded; `[Turns] ready`; Mods window and hotkeys available. No turn or facility action exercised. | Loaded; `[Turns] ready`; System submenu registered. No turn or facility action exercised. | Loaded; `[Turns] ready`; Turn Control list screen registered. No turn or facility action exercised. |
+**Linux x64**:
 
-Both mods and Trinity Core loaded together in every host above, with no init declined. The runs were headless; they prove loading and initialization, not save, turn or gameplay behavior. See [docs/evidence/](docs/evidence/) for the logs and exact hashes.
+```bash
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DNXP_NXMOD_ROOT=../EmblemWeave/engine/fefw-recomp
+cmake --build build-linux
+ctest --test-dir build-linux --output-on-failure
+```
 
-These are also the reference mods used to check that Trinity does not disturb an existing code-mod ecosystem. See [Credits & Contributors](#credits--contributors).
+Both builds produce the plugin (`Trinity.dll` / `libTrinity.so`), the demo plugin, the registry provider and consumer
+modules, the host harnesses and the `trinity-modweave` CLI. CMake options:
 
-## Platform support
+| Option | Default | Effect |
+| --- | --- | --- |
+| `NXP_NXMOD_ROOT` | `../EmblemWeave/engine/fefw-recomp` | Checkout that supplies `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` |
+| `TRINITY_BUILD_TESTS` | `ON` | Host harnesses, ABI tests, registry and ModWeave tests |
+| `TRINITY_BUILD_DEMO` | `ON` | `NxpDemo` hello-panel plugin and the `nxp.input` example |
+| `TRINITY_BUILD_EXAMPLES` | `ON` | Separate registry provider and consumer modules |
+| `TRINITY_BUILD_RUNTIME_PROBE` | `OFF` | Windows-only EmblemWeave registry probe |
 
-| Platform | Artifact | Architecture | Runtime dependencies | Verified level |
-| --- | --- | --- | --- | --- |
-| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries. Uses the x64 Microsoft C/C++ runtime; a host system without it needs the standard VC++ Redistributable. | Built; 0.3.0 loaded by the installed EmblemWeave runtime (API 6); 0.2.0 loaded by EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 game runtimes. |
-| Linux | `libTrinity.so` | ELF64 x86-64 | The standard x86-64 C/C++ runtime already present on desktop distributions (`libstdc++`, `libgcc_s`, `libc`). No third-party libraries. | Built; ELF and exports checked; loaded by the native `dlopen` harness. No Linux game host was tested. |
+Full per-platform notes, including the exact output files: [docs/BUILDING.md](docs/BUILDING.md).
 
-`Trinity.dll` and `libTrinity.so` are different binary formats. Renaming one does not produce the other. Build the matching artifact for the platform and load it with that platform's module loader.
+## Testing
 
-Steam Deck and Proton compatibility have not been validated. The Linux result is a native harness result, not a Linux game launch.
+```powershell
+ctest --test-dir Trinity/build --output-on-failure
+node --test Trinity/shared/prefix-core.test.mjs
+python Trinity/tools/validate_plugin.py Trinity/plugins/trinity_core/plugin.json --allow-missing-entry
+python -m unittest discover -s Trinity/tests -p "test_*.py"
+```
 
-## For launcher maintainers
+`--allow-missing-entry` is for a source tree, where `plugin.json` exists but the built binaries sit elsewhere; run the
+validator without it against an extracted release to check that the entry files are present.
 
-Other launcher projects can consume Trinity without building it:
+CTest covers the registry state machine, the cross-module provider/consumer harness, the NXP ABI layout, the two host
+services, the plugin host harness, the compatibility adapter against simulated `NxModApi` 3/4/5/6 tables, ModWeave and a
+Linux-only `dlopen` cache regression. The harnesses prove the ABI, the adapter and the reference plugin; they do not
+prove a game session. Bounded `fefw.exe` runs can be checked with `tools/check_fefw_deadline.py`, which treats the
+runtime's own `124` deadline exit as expected.
 
-1. Bundle a verified release payload, or download an official release and verify it against `SHA256SUMS`.
-2. Place `TrinityCore` where the host's existing mod loader already scans (`mods/` for fefw-recomp and ObeliskChamber; `data/play/mods/` for EmblemWeave), or let the launcher stage a root/`plugins` drop-in into that folder.
-3. Let the existing loader call `nxmod_init`, or resolve `nxp_get_plugin` from a native adapter.
-4. Validate `plugin.json`, the NXP descriptor and the host's capability set before enabling UI.
-5. Preserve the launcher's current pages, navigation and visual language; add Trinity as one entry rather than replacing the shell.
-6. Report a missing or incompatible plugin as a disabled entry with a useful reason, not as a launcher crash.
+## Using Trinity in a plugin
 
-The practical guide, including version checks, update handling, error messages and host-specific load paths, is [docs/HOST-INTEGRATION.md](docs/HOST-INTEGRATION.md). The drop-in module, tested launcher hookup and prepared patches are in [integrations/launcher-plugins](integrations/launcher-plugins/README.md). It requires no build step in the host project beyond its normal packaging.
+A plugin is a native module exporting one function and one descriptor:
+
+```c
+const NxpPluginDesc* nxp_get_plugin(uint32_t host_abi_version);
+```
+
+The descriptor carries the ABI version, its own size, the stable plugin id, name, version, description, and `init` /
+`shutdown`. After `init` the plugin asks for what it needs:
+
+```c
+const NxpSettingsApi* s = nxp_get_interface(host, NXP_INTERFACE_SETTINGS, 1);
+const NxpUiApi*       u = nxp_get_interface(host, NXP_INTERFACE_UI, 1);
+if (!s || !u) { /* run degraded, or return an error from init */ }
+```
+
+A package adds `plugin.json` (schema 1: id, name, version, ABI range, hosts, entry files per platform, capabilities,
+dependencies) and `assets/`. The reference implementation is `plugins/trinity_core/`; the smallest complete plugin is
+`examples/hello_panel/`; the input and capture example is `examples/nxp_input_test/`. Validate a manifest with
+`tools/validate_plugin.py`.
+
+## Configuration
+
+- **Plugin metadata** lives in `plugin.json` next to the module: identity, version, ABI range, supported hosts, entry
+  points and declared capabilities. Validate it before packaging.
+- **Plugin settings** are stored by the compatibility adapter in `.nxp-settings.ini` beside the plugin; every set flushes
+  immediately and the map is mutex-protected. A native adapter should use a stable per-plugin data directory instead.
+- **Plugin files** are scoped to the plugin directory by the adapter: absolute paths, drive paths, `.` and `..` are
+  rejected. This prevents accidents; it is not a security boundary, because native code can call the platform APIs.
+- **Enabling and disabling** use the shared lineage convention: a `_` or `-` folder prefix disables a mod. The launcher
+  renames the folder rather than writing a second flag.
+- **Registry names** must be canonical dotted lowercase: `<owner>.<project>` for a provider and at least one more local
+  segment for an interface.
+
+## Troubleshooting
+
+| Symptom | Likely cause and check |
+| --- | --- |
+| The module loads but no panel appears | The host's code-mod API has no panel slot (`NxModApi` 3). Check `nxp_get_interface(host, "nxp.ui", 1)` and the log line naming the API version. |
+| A plugin's `init` returns an error | The host must not call `shutdown` for a failed init. Read the host log; `NXP_ERR_HOST_ABI` means the host's ABI is below the descriptor's minimum. |
+| Settings do not persist | The adapter writes `.nxp-settings.ini` beside the plugin. A read-only plugin folder makes every set fail. |
+| `trinity.registry` returns `NULL` | Trinity is not loaded, an older major version was requested, or the adapter cannot resolve the module. Registering from `nxmod_early` also requires Trinity to be loaded already. |
+| A render grade does nothing | `nxp.render` is optional. Check `capabilities()` and call `set_grade` with a size the host understands; an out-of-range value rejects the whole call. |
+| Two mods edit the same file | Use `trinity-modweave` and read the refusal. `different-base` means the mods were built on different revisions of the asset; ModWeave will not guess. |
+| A game run ends with exit `124` | That is the runtime's own bounded deadline exit, not a timeout kill. Use `tools/check_fefw_deadline.py` to distinguish it. |
+
+## Known limitations
+
+- **No module unload.** An update applies on restart. The compatibility adapter and the registry rely on
+  process-lifetime storage, which is only safe while this holds.
+- **`NxModApi` 3 has no panel slot**, so a plugin on fefw-recomp 0.2.13 runs headless.
+- **No gameplay interface.** Trinity exposes no game-state or gameplay hooks; a mod that needs them uses the host's own
+  API directly.
+- **`nxp.render` is host-owned effects only.** No image, device, queue or shader handle crosses the boundary, and no
+  window run with a plugin driving the grade has been recorded yet.
+- **`nxp.capture` needs a bound renderer.** A launcher-only or headless process returns `NULL` and a plugin must ask
+  again when play starts.
+- **Linux has no game host.** The `.so` builds, exports and loads in the native harness; no Linux launcher or runtime was
+  exercised. Steam Deck and Proton are untested.
+- **Native plugins are trusted code.** Path checks and manifest validation reduce accidents; they do not contain
+  malicious DLLs.
+- **Registry names are a cooperative claim, not authentication.** Any loaded module can claim a canonical provider name
+  first.
+- **Desktop UI only from the host.** A panel cannot draw images or text inputs in v1; compositions are documented instead.
+
+## Project structure
+
+```text
+include/nxp/nxp.h              public plugin ABI (v1)
+include/trinity/               registry, registry client and ModWeave headers
+src/                           registry service and client, ModWeave engine and adapters
+plugins/trinity_core/          the reference plugin (metadata + implementation)
+hosts/compat/                  NxModApi 3-6 compatibility adapter
+hosts/input/ hosts/capture/    host-side input-ownership and capture-request services
+hosts/emblemweave/ fefw-recomp/ obelisk-chamber/ launchers/
+                               per-host notes and launcher page adapters
+examples/                      hello panel, input+capture example, registry provider/consumer
+tests/                         CTest harnesses and Python deadline checks
+tools/                         build, install, package, validate, deadline and ModWeave CLI
+ui/ shared/                    shared launcher surface, prefix policy and catalog
+docs/                          architecture, ABI, registry, compatibility, build and evidence
+integrations/                  vendoring script and host patches
+dist/                          built release artifacts
+```
 
 ## Documentation
 
 | Document | Purpose |
 | --- | --- |
-| [Launcher integration](docs/HOST-INTEGRATION.md) | Bundling, downloading, verifying, loading, version checks, updates and error handling for host maintainers. |
-| [Install and release assets](docs/INSTALL.md) | End-user installation, root/`plugins` drop-in, offline bundles and platform artifacts. |
-| [Launcher drop-in module](integrations/launcher-plugins/README.md) | Prepared Rust discovery/staging code and host hookup for root or `plugins/` packages. |
-| [Compatibility matrix](docs/COMPATIBILITY.md) | Exact host and platform status with evidence levels. |
-| [Architecture](docs/ARCHITECTURE.md) | Layers, lifecycle, threading and the launcher/runtime split. |
-| [Rendering hook research](docs/RENDERING.md) | What the hosts can offer, candidate designs and trade-offs; research only, no API. |
-| [NXP ABI guide](docs/NXP.md) | The public plugin contract, interfaces and rules for native adapters. |
-| [Plugin interface registry](docs/REGISTRY.md) | `trinity.registry`: publishing, lookup, early initialization, pointer lifetime, discovery, panel diagnostics and complete C examples. |
-| [Prefix specification](docs/PREFIXES.md) | The shared namespace registry, third-party provider policy and its relationship to fefw-recomp issue #165. |
-| [Building and testing](docs/BUILDING.md) | Contributor build and test instructions for Windows and Linux. |
-| [Release 0.3.0 notes](docs/RELEASE-0.3.0.md) | What changed in the current release. |
-| [Release 0.2.0 notes](docs/RELEASE-0.2.0.md) | Previous release, retained for history. |
-| [Test evidence](docs/evidence/README.md) | Runtime logs, launcher captures and their limits. |
-| [Licensing and provenance](docs/THIRD_PARTY.md) | License scope and third-party attribution. |
-| [Development inventory](docs/INVENTORY.md) | What existed before Trinity and what was migrated. |
-| [Technical assessment](docs/ASSESSMENT.md) | Phase 0 assessment, retained as a historical record. |
-| [Maintainer proposal](docs/PROPOSAL.md) | Early proposal, not posted and not accepted. |
-| [Brand assets](assets/brand/README.md) | The authoritative Trinity logo. |
-
-## Credits & Contributors
-
-Trinity exists because three independent launcher projects chose to share a code-mod surface, and because contributors made that surface testable against real mods. Listing a project here credits the person who leads it; it does not imply that everyone below authored Trinity itself.
-
-| Contributor | Project / contribution | Links |
-| --- | --- | --- |
-| [**XiØN**](https://github.com/XiONDiGiTaL) | EmblemWeave | [EmblemWeave](https://github.com/XiONDiGiTaL/EmblemWeave)  |
-| [**metrist38**](https://github.com/metrist38) | fefw-recomp | [fefw-recomp](https://github.com/metrist38/fefw-recomp) |
-| [**xinthefreefallx**](https://github.com/xinthefreefallxai) | ObeliskChamber | [ObeliskChamber](https://github.com/xinthefreefallxai/ObeliskChamber) |
-| [**Mi-Kel**](https://github.com/Mi-Kel) | Pull request contributions and code mods used for compatibility testing | [Code Mods](https://gamebanana.com/members/submissions/sublog/316123) |
-
-**Mi-Kel** contributed the merged [EmblemWeave pull request #71](https://github.com/XiONDiGiTaL/EmblemWeave/pull/71), which added the `NxModApi` 4 Mods window for code mods' own settings (keyboard F8, controller through the menu's Mods tab). Mi-Kel also provided the code mods used as compatibility references: [Quicksave 1.0.0](https://gamebanana.com/mods/745602) and [Turn Control 0.3.0](https://gamebanana.com/mods/742827), published on GameBanana as `dg^` through the linked submissions page. Those original binaries are what Trinity's coexistence tests load; they are not Trinity plugins.
-
-Mi-Kel is not a maintainer of EmblemWeave, fefw-recomp or ObeliskChamber. The three launcher projects remain their own work, and Trinity's plugin layer, ABI, adapters and launcher surface are maintained in this repository. The credits above do not make all four contributors authors of Trinity.
-
-## Project philosophy
-
-Three projects, three identities, one shared code-mod contract. Trinity does not flatten the launchers into one interface or ask them to adopt a common shell. It gives compatible mods a stable place to stand while each host keeps its own design, input model and release path.
-
-Support is claimed only at the level that was tested. A build is not a load, a load is not a render, and a render is not gameplay. The [compatibility matrix](docs/COMPATIBILITY.md) is the public claim; new evidence appends to it rather than replacing a lower level with a hopeful one.
-
-**Three Houses. One Vision.**
-
-*Independent projects, shared innovation, weaved together.*
-
-## License
-
-The repository is MIT licensed as established by its owner. The NXP header, the compatibility adapter and the reference plugin carry `GPL-3.0-or-later`, matching the host projects from which their ABI is derived. Third-party and host-derived material is listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). Do not remove an SPDX identifier from a migrated file.
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, lifecycle, ABI rules, threading, UI, security, cross-platform plan |
+| [docs/NXP.md](docs/NXP.md) | The public plugin contract, every interface and the rules for native adapters |
+| [docs/REGISTRY.md](docs/REGISTRY.md) | `trinity.registry` ABI, namespace policy, lifetime, early order, examples |
+| [docs/MODWEAVE.md](docs/MODWEAVE.md) | Asset identity, adapters, conflict classes, determinism, cache, measured case |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | Exact host and platform matrix with evidence levels |
+| [docs/BUILDING.md](docs/BUILDING.md) | Contributor build and test instructions |
+| [docs/INSTALL.md](docs/INSTALL.md) | End-user installation, drop-in layouts, offline bundles |
+| [docs/HOST-INTEGRATION.md](docs/HOST-INTEGRATION.md) | Bundling, loading, version checks, updates and errors for host maintainers |
+| [docs/RENDERING.md](docs/RENDERING.md) | Render-hook research and the implemented `nxp.render` v1 |
+| [docs/PREFIXES.md](docs/PREFIXES.md) | Shared namespace registry and third-party provider policy |
+| [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Licensing and provenance |
+| [docs/RELEASE-0.3.0.md](docs/RELEASE-0.3.0.md) | Current release notes |
+| [docs/evidence/](docs/evidence/README.md) | Runtime logs, launcher captures and their limits |
+| [docs/README.md](docs/README.md) | Index of every document, including historical records |
 
 ## Contributing
 
-The three host projects remain independent. Changes to a host repository require that host's maintainers and its own review process. Trinity changes belong here.
+Changes to a host repository go through that host's maintainers. Trinity changes belong here.
 
-Do not claim support for a host or a platform without a matching entry in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and evidence for the exact level claimed.
+Guidelines:
+
+1. Preserve the append-only ABI rule: add members, never reorder or remove them, and gate every new member behind `size`.
+2. Keep the C boundary free of C++ objects, exceptions, RTTI, `std::string`, allocator pointers and `FILE*`.
+3. Add a test with the change. Host-facing behaviour needs a host harness test, not only a unit test.
+4. Update the document that owns the behaviour: `NXP.md` for an interface, `REGISTRY.md` for names and lifetime,
+   `MODWEAVE.md` for composition rules, `COMPATIBILITY.md` for a new evidence level.
+5. Do not claim a level that was not observed. "It compiles" is not a reason to raise a compatibility row.
+
+## Credits
+
+| Contributor | Project / contribution |
+| --- | --- |
+| [XiØN](https://github.com/XiONDiGiTaL) | EmblemWeave; Trinity's ABI, adapters, registry and launcher surface |
+| [metrist38](https://github.com/metrist38) | fefw-recomp |
+| [xinthefreefallx](https://github.com/xinthefreefallxai) | ObeliskChamber |
+| [Mi-Kel](https://github.com/Mi-Kel) | EmblemWeave pull request #71 (`NxModApi` 4 Mods window) and the code mods used as compatibility references: [Quicksave](https://gamebanana.com/mods/745602) and [Turn Control](https://gamebanana.com/mods/742827) |
+
+Those reference mods are original `NxModApi` binaries loaded beside Trinity to prove coexistence. They are not NXP
+plugins. Listing a host here credits the person who leads it; it does not make every contributor an author of Trinity.
+
+## License
+
+The repository is MIT licensed as established by its owner. The NXP header, the compatibility adapter and the reference
+plugin carry `GPL-3.0-or-later`, matching the host projects their ABI is derived from. Third-party and host-derived
+material is listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). Do not remove an SPDX identifier from a migrated file.

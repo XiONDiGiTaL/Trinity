@@ -281,6 +281,44 @@ requests that had not reached the renderer yet. The adapter omits the interface
 itself because it runs inside the plugin DLL and has no renderer access; it forwards
 the name to a v6 native host that has one.
 
+## 4.3 `nxp.render` (optional)
+
+```c
+typedef struct NxpRenderApi {
+    uint32_t size, version;
+    uint32_t (*capabilities)(void);
+    int (*frame_info)(NxpRenderFrameInfo* out);   /* 1 filled, 0 not known yet */
+    int (*set_grade)(const NxpRenderGrade* grade);/* 1 applied, 0 rejected */
+    void (*clear_grade)(void);
+} NxpRenderApi;
+```
+
+Host-owned effects at a named point in the frame. The plugin configures a closed set of effects; the host owns the
+shaders, images, command buffer and ordering, and no image, device, queue, shader module or other backend handle
+crosses the boundary. That is deliberate: a shared C ABI cannot hand out a renderer's device.
+
+`capabilities()` reports the effect groups the host serves: `NXP_RENDER_CAP_GRADE` (exposure, contrast, saturation,
+shadows, highlights), `NXP_RENDER_CAP_PICTURE` (contrast, saturation, black level, gamma on the output signal) and
+`NXP_RENDER_CAP_DEPTH` (informational: `frame_info` reports the depth image the host held, it is never handed to a
+plugin). `NXP_RENDER_CAP_DEPTH_OF_FIELD` is reserved and no host serves it.
+
+`frame_info` fills `NxpRenderFrameInfo` with the size, colour format, depth format and sample count of the last
+presented frame, or returns 0 when the host does not know yet. `set_grade` applies parameters to the next presented
+frame; an out-of-range value or an effect the host does not serve rejects the whole call and returns 0. The last call
+before a frame wins and a host applies one grade per frame. `clear_grade` returns the frame to neutral; the host
+clears it on unload, shutdown and device loss without asking the plugin.
+
+`size` selects which members of `NxpRenderGrade` are meaningful. A plugin fills `NXP_RENDER_GRADE_V1_SIZE` for the
+original five parameters and `NXP_RENDER_GRADE_V1_FULL_SIZE` when it sets the appended gamma, black level and
+`enabled` switch; a host reads the appended members only when `size` reaches the full value. Neutral is 0 stops,
+1, 1, 1, 1 and 1 / 0.
+
+EmblemWeave's runtime serves `NXP_RENDER_CAP_GRADE` and `NXP_RENDER_CAP_PICTURE` and reports no depth capability.
+The ABI layout is checked by `tests/nxp_abi_test.cpp`; a window run with a plugin driving the grade has not been
+recorded, so the effect is not claimed as working. The design rationale and what remains open are in
+[`RENDERING.md`](RENDERING.md) section 10.
+
+
 `nxp.nxmod` v1 is the host's existing `NxModApi`, not a new table. Its first two
 fields are `version` and `size` (the legacy order), so include
 `nxrt/mod_api.h` before reading it. A v3-5 host has no `get_interface`; check
@@ -346,6 +384,7 @@ and images, and will be designed when a host provides them.
 | `NXP_CAP_INPUT` | `nxp.input` can lend input to one plugin at a time |
 | `NXP_CAP_CAPTURE` | `nxp.capture` can write the presented frame to PNG |
 | `NXP_CAP_GAME_LANGUAGE` | `nxp.host` carries the game's configured language |
+| `NXP_CAP_RENDER` | `nxp.render` can apply host-owned frame effects |
 
 `NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
 
@@ -511,11 +550,13 @@ The installed EmblemWeave play executable from 15 November 2026 lacks `nxmod_ini
 - exception containment by the host;
 - a Linux GUI game host (the Linux `.so` is loaded by the native harness, not a game);
 - package signing or a registry;
-- custom rendering (effects are deferred until two hosts have a concrete
-  requirement; see issue #2);
-- a shipped host that exposes `nxp.input` or `nxp.capture`. The interfaces and
-  their host-side services are versioned and tested, but no launcher advertises
-  them yet, so a plugin must treat both as absent.
+- plugin-owned rendering: `nxp.render` applies host-owned effects only, and no
+  image, device, queue or shader crosses the boundary;
+- a verified live run of `nxp.input` or `nxp.capture`. Both interfaces and their
+  host-side services are versioned and tested, and EmblemWeave's runtime serves
+  them during play, but no gameplay session has held input or captured a frame
+  through a plugin yet;
+- depth effects: `NXP_RENDER_CAP_DEPTH_OF_FIELD` is reserved and unserved.
 
 These are roadmap items. A plugin that needs them is host-specific until an optional interface exists.
 

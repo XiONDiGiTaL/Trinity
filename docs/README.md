@@ -8,6 +8,8 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, lifecycle, ABI rules, threading, UI, security and cross-platform plan |
 | [NXP.md](NXP.md) | Public ABI guide, build, install and native adapter rules |
 | [REGISTRY.md](REGISTRY.md) | `trinity.registry` ABI, namespace policy, lifetime, early order, discovery, diagnostics and C examples |
+| [MODWEAVE.md](MODWEAVE.md) | Asset identity, adapters, conflict classes, determinism, cache and the measured Firebird's Weave case |
+| [RENDERING.md](RENDERING.md) | Render-hook research, the implemented `nxp.render` v1 and what remains unverified |
 | [PREFIXES.md](PREFIXES.md) | Project prefix registry, third-party provider policy and issue #165 relationship |
 | [BUILDING.md](BUILDING.md) | Contributor build and test instructions for Windows and Linux |
 | [RELEASE-0.3.0.md](RELEASE-0.3.0.md) | Current release notes |
@@ -16,6 +18,8 @@
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Licensing and provenance |
 | [ASSESSMENT.md](ASSESSMENT.md) | Phase 0 technical assessment, retained as a historical record |
 | [PROPOSAL.md](PROPOSAL.md) | Maintainer proposal, not posted and not accepted |
-| [evidence/](evidence/) | Runtime logs and launcher captures for all three hosts |
+| [evidence/](evidence/) | Runtime logs, launcher captures and their limits; see [evidence/README.md](evidence/README.md) |
+| [evidence/fefw-shutdown-124.md](evidence/fefw-shutdown-124.md) | Why a bounded fefw run ends with exit status 124 |
+| [evidence/launcher-plugin-staging.md](evidence/launcher-plugin-staging.md) | What the launcher stages and what it never loads |
 
 The status in `COMPATIBILITY.md` overrides any optimistic statement in an older document.
