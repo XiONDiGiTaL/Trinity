@@ -265,9 +265,11 @@ patch to its own copy of `main` for build
 
 Evidence level: **S** (the release's files and EmblemWeave's source), **C** (its
 tests install both published archives, compare every shipped path with the game's
-RomFS and parse and check the patch). **R** and **V**: N — no game session was
-played and no frame was seen. The format, the checks and the limitations are in
-EmblemWeave's `docs/UNBURGER.md`.
+RomFS and parse and check the patch). **R** and **V** for Trinity: N — Trinity
+has no part in this mod. EmblemWeave 0.1.47 supports the release and its own
+launcher and game session were verified on 9 December 2026 (Mods page captures
+and in-game frames); that evidence belongs to EmblemWeave, not to Trinity. The
+format, the checks and the limitations are in EmblemWeave's `docs/UNBURGER.md`.
 
 ## 5. Verification ledger
 
@@ -315,7 +317,7 @@ EmblemWeave's `docs/UNBURGER.md`.
 | Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 9/9 on 30 November 2026; native harness and separate-module PASS |
 | Steam Deck or Proton compatibility | N | Not tested |
 | UNBURGER retranslation installs and is checked by the EmblemWeave launcher | S, C | Both `v0.1.0` archives; 522 shipped paths matched the game RomFS; IPS32 accepted for build `DB93B0125F4850601D61C3EDDE012F8EB2ECFE77` and refused for another build |
-| UNBURGER retranslation played in a game session | N | Not performed |
+| UNBURGER retranslation played in a game session | N | Not performed with Trinity; EmblemWeave's own session is in its `docs/UNBURGER.md` |
 | Gameplay changes | N | No gameplay interface |
 
 ## 6. Unknowns that matter
