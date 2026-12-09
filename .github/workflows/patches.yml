@@ -10,6 +10,9 @@ on:
       - "hosts/launchers/*/INTEGRATION.md"
       - "integrations/launcher-plugins/README.md"
       - "tools/check_patches.py"
+      - "tools/mod_compat.py"
+      - "tests/test_mod_compat.py"
+      - "integrations/launcher-plugins/mod_compat.rs"
       - ".github/workflows/patches.yml"
   pull_request:
     paths:
@@ -17,6 +20,9 @@ on:
       - "hosts/launchers/*/INTEGRATION.md"
       - "integrations/launcher-plugins/README.md"
       - "tools/check_patches.py"
+      - "tools/mod_compat.py"
+      - "tests/test_mod_compat.py"
+      - "integrations/launcher-plugins/mod_compat.rs"
       - ".github/workflows/patches.yml"
   schedule:
     # Weekly, so a base that moves or a patch that rots is noticed without a push.
@@ -39,3 +45,16 @@ jobs:
       # it should: a check that quietly stopped failing looks like a passing one.
       - run: python tools/check_patches.py --self-test
       - run: python tools/check_patches.py
+
+  mod-compat:
+    name: Code-mod classification tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The same cases EmblemWeave runs in Rust, against the Python mirror.
+      - run: python tests/test_mod_compat.py
+        env:
+          PYTHONPATH: .
