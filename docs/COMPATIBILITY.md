@@ -271,6 +271,32 @@ launcher and game session were verified on 9 December 2026 (Mods page captures
 and in-game frames); that evidence belongs to EmblemWeave, not to Trinity. The
 format, the checks and the limitations are in EmblemWeave's `docs/UNBURGER.md`.
 
+### 4c. Code-mod classification shared with the launchers
+
+EmblemWeave classifies a mod package by its files: RomFS game files, code in
+`exefs/` (a DLL that exports `nxp_get_plugin`, `nxmod_init` or `nxmod_early`, or
+hook sites), and patches (`.ips`, `.ips32`, `.pchtxt`, with the build ID in the
+name or in a `.pchtxt` header). Trinity carries the same rules, so a package a
+launcher accepts is a package Trinity's tools recognise:
+
+- [`integrations/launcher-plugins/mod_compat.rs`](../integrations/launcher-plugins/mod_compat.rs)
+  is a byte-identical copy of EmblemWeave's `modclass.rs`.
+- [`tools/mod_compat.py`](../tools/mod_compat.py) is the same classifier in
+  Python; `python tools/mod_compat.py PATH` prints what a folder holds, as JSON,
+  and exits non-zero when nothing installable is found.
+
+The shared code classifies and validates packages; it does not load them. A DLL
+that passes this check is still loaded by the host runtime's normal code-mod
+loader, at its normal entry point, and needs the API the host provides. Trinity's
+runtime, API and plugin manifest rules are unchanged.
+
+Evidence level: **C** (EmblemWeave's `modclass` tests and Trinity's
+`tests/test_mod_compat.py`, which run the same cases independently: RomFS, code,
+IPS/IPS32/PCHTXT, combined, missing metadata, executable and arbitrary-DLL
+rejection). **L**, **R**, **V**: N — this section makes no runtime claim, and no
+new code-mod DLL was loaded through Trinity for it. The launcher-side
+verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
+
 ## 5. Verification ledger
 
 | Claim | Level | Evidence |
@@ -295,6 +321,7 @@ format, the checks and the limitations are in EmblemWeave's `docs/UNBURGER.md`.
 | EmblemWeave development build loads `nxmod_init` | L | Runtime log in `docs/evidence/` |
 | Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | `docs/evidence/trinity-core-runtime.log`, `docs/evidence/mod-compat-runtime.log` |
 | Trinity Core prefix classifier accepts five and rejects one unknown name at runtime | R | `docs/evidence/mod-compat-runtime.log` |
+| A package's parts (RomFS, code, patch) and a patch's build ID are classified by the same rules in EmblemWeave and Trinity | C | `modclass.rs` tests; `tests/test_mod_compat.py`; `tools/check_mod_compat.py` |
 | Turn Control 0.3.0 and Quicksave 1.0.0 load and initialize alongside Trinity in EmblemWeave | L, R | `docs/evidence/mod-compat-runtime.log` |
 | The same DLL loads in fefw-recomp 0.2.13 and runs headless | L, R | `docs/evidence/fefw-runtime.log` |
 | The same DLL loads in ObeliskChamber 0.3.2 and registers its panel headless | L, R | `docs/evidence/obelisk-runtime.log` |

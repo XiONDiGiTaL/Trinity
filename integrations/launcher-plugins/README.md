@@ -15,6 +15,20 @@ launchers. EmblemWeave has the same behaviour in its native
 `apps/emblemweave/src/trinity_bundle.rs`, which prefers an external DLL over its
 embedded payload.
 
+## Mod classification
+
+[`mod_compat.rs`](mod_compat.rs) is a byte-identical copy of EmblemWeave's
+`apps/emblemweave/src/modclass.rs`. It answers what a package holds — RomFS game
+files, code (`exefs/*.dll` with a mod entry point, `exefs/*.sites`) and patches
+(`.ips`, `.ips32`, `.pchtxt`) — and which game build a patch names. The same
+rules are in `tools/mod_compat.py` for Trinity's tools, with tests in
+`tests/test_mod_compat.py`.
+
+It classifies; it does not load. A DLL this module accepts is still loaded by
+the host runtime's code-mod loader at its normal entry point.
+`EmblemWeave/tools/check_mod_compat.py` fails when this copy, EmblemWeave's
+module and the Python mirror disagree.
+
 ## Why staging is necessary
 
 Trinity is a runtime code mod. The launcher process cannot initialise it: the
