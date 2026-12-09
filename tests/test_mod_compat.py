@@ -83,6 +83,15 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(report.kind_label(), "RomFS + code")
             self.assertTrue(report.installable())
 
+    def test_a_mixed_case_dll_is_found_on_a_case_sensitive_file_system(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "exefs").mkdir()
+            (root / "exefs" / "Turn_Control.dll").write_bytes(b"MZ\x00nxp_get_plugin\x00")
+            report = mc.inventory(root)
+            self.assertEqual(report.kind_label(), "Code mod")
+            self.assertTrue(report.installable())
+
     def test_a_folder_with_only_notes_is_not_installable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

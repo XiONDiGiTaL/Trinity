@@ -199,14 +199,18 @@ def inventory(root):
     """Classify a folder on disk, as a launcher would."""
     root = Path(root)
     paths = []
+    # The rules work on lower-case paths; a Linux file system is not.
+    actual = {}
     for path in sorted(root.rglob("*")):
         if path.is_file():
-            paths.append(path.relative_to(root).as_posix().lower())
+            rel = path.relative_to(root).as_posix().lower()
+            paths.append(rel)
+            actual[rel] = path
 
     def dll_ok(rel):
         try:
-            return dll_has_entry((root / rel).read_bytes())
-        except OSError:
+            return dll_has_entry(actual[rel.lower()].read_bytes())
+        except (KeyError, OSError):
             return False
 
     return classify(paths, dll_ok)
