@@ -210,9 +210,9 @@ Each patch is cut against a recorded base, listed in
 `python tools/check_patches.py` fetches each base, checks out the files the
 patch touches and runs `git apply --check`. The same run reads the page each
 entry's `documented_in` names and fails when that page does not name the commit,
-so a guide cannot drift from the manifest the way one did before. The
-`Launcher patches` workflow runs it when a patch, the checker, this page's
-guides under `hosts/launchers/` or the workflow itself changes, and once a week,
-so a stale or corrupt patch fails there instead of rotting. The Tauri patches install a byte-identical
+so a page cannot drift from the manifest the way one did before. The
+`Launcher patches` workflow runs it when a patch, the checker, this page, a
+launcher guide under `hosts/launchers/` or the workflow itself changes, and once
+a week, so a stale or corrupt patch fails there instead of rotting. The Tauri patches install a byte-identical
 copy of [`plugin_discovery.rs`](plugin_discovery.rs); the EmblemWeave patch
 widens that host's own `EXTERNAL_PATHS` list to the same twelve placements.
