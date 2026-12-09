@@ -35,4 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The guard that ties each guide to its patch's base must still fail when
+      # it should: a check that quietly stopped failing looks like a passing one.
+      - run: python tools/check_patches.py --self-test
       - run: python tools/check_patches.py

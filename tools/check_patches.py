@@ -17,10 +17,15 @@ Run from the repository root:
     python tools/check_patches.py
 
 Exit status is 0 only when every patch applies to its recorded base.
+
+`--self-test` proves the guard above still fails when a guide names the wrong
+commit. A guard that silently stopped failing looks exactly like a passing
+check, so the workflow runs the self-test before every real check.
 """
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -139,6 +144,106 @@ def check_documented(name, entry):
         )
 
 
+def run(entries, selected, workroot):
+    """Check each selected patch and report it. Returns how many failed."""
+    failures = 0
+    print(f"patch-check: {len(selected)} patch(es) against their documented bases")
+    for name in selected:
+        entry = entries[name]
+        try:
+            check(name, entry, PATCHES / name, workroot / name)
+        except CheckError as error:
+            failures += 1
+            report(name, entry, error)
+        else:
+            report(name, entry)
+    if failures:
+        print(
+            f"patch-check: {failures} of {len(selected)} patch(es) failed their checks",
+            file=sys.stderr,
+        )
+    return failures
+
+
+def self_test():
+    """Prove the `documented_in` guard still fails when it should.
+
+    It runs the same failure path as the real check, with a throwaway guide
+    inside the repository: the wrong commit must fail, the right commit must
+    pass, and a missing guide must fail. Only one of those three tells a
+    working guard from one that never fails.
+    """
+    right = "b" * 40
+    wrong = "a" * 40
+    folder = ROOT / f".patch-check-self-test-{os.getpid()}"
+    workroot = Path(tempfile.mkdtemp(prefix="trinity-self-test-"))
+    entry = {
+        "commit": right,
+        "base": "self-test",
+        "documented_in": (folder / "guide.md").relative_to(ROOT).as_posix(),
+    }
+    try:
+        folder.mkdir()
+        guide = folder / "guide.md"
+        guide.write_text(f"# Guide\n\nBase: {wrong}\n", encoding="utf-8")
+        # The guard's own message, not just any failure: a crash or a later
+        # step that fails would also give a non-zero status.
+        try:
+            check_documented("self-test.patch", entry)
+        except CheckError as error:
+            if right not in str(error):
+                print(
+                    f"patch-check self-test: the wrong commit failed without naming it: {error}",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            print(
+                "patch-check self-test: a guide naming the wrong commit passed",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            failures = run({"self-test.patch": entry}, ["self-test.patch"], workroot)
+        except Exception as error:  # noqa: BLE001 - any crash is a failed self-test
+            print(
+                f"patch-check self-test: the check raised {type(error).__name__} instead of reporting the wrong commit: {error}",
+                file=sys.stderr,
+            )
+            return 1
+        if failures != 1:
+            print(
+                "patch-check self-test: a wrong commit left the failure count at "
+                f"{failures}",
+                file=sys.stderr,
+            )
+            return 1
+        guide.write_text(f"# Guide\n\nBase: {right}\n", encoding="utf-8")
+        try:
+            check_documented("self-test.patch", entry)
+        except CheckError as error:
+            print(
+                f"patch-check self-test: a guide naming the right commit failed: {error}",
+                file=sys.stderr,
+            )
+            return 1
+        guide.unlink()
+        try:
+            check_documented("self-test.patch", entry)
+        except CheckError:
+            pass
+        else:
+            print("patch-check self-test: a missing guide passed", file=sys.stderr)
+            return 1
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(workroot, ignore_errors=True)
+    print(
+        "patch-check self-test: ok (wrong commit fails, right commit passes, missing guide fails)"
+    )
+    return 0
+
+
 def check(name, entry, patch, work):
     check_documented(name, entry)
     fetch_base(work, entry)
@@ -173,7 +278,14 @@ def main(argv=None):
         "--keep", action="store_true",
         help="keep the fetched bases instead of deleting them",
     )
+    parser.add_argument(
+        "--self-test", action="store_true",
+        help="prove the documented_in guard still fails on a guide with the wrong commit",
+    )
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
 
     try:
         entries = load_manifest()
@@ -188,18 +300,8 @@ def main(argv=None):
         return 1
 
     workroot = Path(tempfile.mkdtemp(prefix="trinity-patches-"))
-    failures = 0
-    print(f"patch-check: {len(selected)} patch(es) against their documented bases")
     try:
-        for name in selected:
-            entry = entries[name]
-            try:
-                check(name, entry, PATCHES / name, workroot / name)
-            except CheckError as error:
-                failures += 1
-                report(name, entry, error)
-            else:
-                report(name, entry)
+        failures = run(entries, selected, workroot)
     finally:
         if args.keep:
             print(f"patch-check: bases kept in {workroot}")
@@ -207,10 +309,6 @@ def main(argv=None):
             shutil.rmtree(workroot, ignore_errors=True)
 
     if failures:
-        print(
-            f"patch-check: {failures} of {len(selected)} patch(es) failed their checks",
-            file=sys.stderr,
-        )
         return 1
     print("patch-check: every patch applies to its documented base")
     return 0
