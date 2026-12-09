@@ -4,15 +4,18 @@ on:
   push:
     paths:
       - "integrations/patches/**"
-      # The guides that name each patch's base: a doc-only change must re-check
-      # them, or a guide can drift from bases.json with nothing failing.
+      # The pages that name each patch's base (`documented_in`): a doc-only
+      # change must re-check them, or a page can drift from bases.json with
+      # nothing failing.
       - "hosts/launchers/*/INTEGRATION.md"
+      - "integrations/launcher-plugins/README.md"
       - "tools/check_patches.py"
       - ".github/workflows/patches.yml"
   pull_request:
     paths:
       - "integrations/patches/**"
       - "hosts/launchers/*/INTEGRATION.md"
+      - "integrations/launcher-plugins/README.md"
       - "tools/check_patches.py"
       - ".github/workflows/patches.yml"
   schedule:
