@@ -94,7 +94,8 @@ def stage_common(version: str, plugin_dir: Path) -> None:
     # consume the prebuilt runtime. Package both headers on both platforms so a
     # Windows or Linux plugin can compile against the same installed contract.
     for relative in ("include/nxp/nxp.h", "include/trinity/registry.h",
-                     "include/trinity/registry_client.h", "src/registry_client.cpp"):
+                     "include/trinity/registry_client.h", "include/trinity/compat.h",
+                     "include/trinity/compat_interface.h", "src/registry_client.cpp"):
         src = ROOT / relative
         if src.is_file():
             dst = plugin_dir / relative
@@ -102,9 +103,21 @@ def stage_common(version: str, plugin_dir: Path) -> None:
             shutil.copy2(src, dst)
 
 
+def publish_service(binary: Path, data: bytes) -> None:
+    """A release must carry the interface the launcher asks for."""
+    for symbol in (b"trinity_get_interface", b"trinity.compat"):
+        if symbol not in data:
+            raise SystemExit(
+                f"{binary} does not carry {symbol.decode()}; "
+                "this release would not publish the service"
+            )
+
+
 def build_windows(version: str, dll: Path, out: Path) -> Path:
-    if dll.read_bytes()[:2] != b"MZ":
+    data = dll.read_bytes()
+    if data[:2] != b"MZ":
         raise SystemExit(f"{dll} is not a PE image")
+    publish_service(dll, data)
     archive = out / f"Trinity-v{version}-windows-x64.zip"
     with tempfile.TemporaryDirectory(prefix="trinity-win-") as tmp:
         root = Path(tmp) / "TrinityCore"
@@ -117,8 +130,10 @@ def build_windows(version: str, dll: Path, out: Path) -> Path:
 
 
 def build_linux(version: str, so: Path, out: Path) -> Path:
-    if so.read_bytes()[:4] != b"\x7fELF":
+    data = so.read_bytes()
+    if data[:4] != b"\x7fELF":
         raise SystemExit(f"{so} is not an ELF shared object")
+    publish_service(so, data)
     archive = out / f"Trinity-v{version}-linux-x64.tar.gz"
     with tempfile.TemporaryDirectory(prefix="trinity-linux-") as tmp:
         root = Path(tmp) / "TrinityCore"
@@ -134,7 +149,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--version", required=True)
     ap.add_argument("--windows", required=True, type=Path)
-    ap.add_argument("--linux", required=True, type=Path)
+    ap.add_argument("--linux", type=Path, default=None, help="optional; its archive is skipped when absent")
     ap.add_argument("--out", default="dist", type=Path)
     args = ap.parse_args()
 
@@ -145,22 +160,26 @@ def main() -> None:
         raise SystemExit("plugin.json does not name Trinity.dll")
     if manifest.get("entry", {}).get("linux") != "libTrinity.so":
         raise SystemExit("plugin.json does not name libTrinity.so")
-    if not args.windows.is_file() or not args.linux.is_file():
-        raise SystemExit("both the Windows DLL and Linux shared object are required")
+    if not args.windows.is_file():
+        raise SystemExit("the Windows DLL is required")
+    if args.linux is not None and not args.linux.is_file():
+        raise SystemExit(f"{args.linux} is not there")
 
     args.out.mkdir(parents=True, exist_ok=True)
     win = build_windows(args.version, args.windows, args.out)
-    linux = build_linux(args.version, args.linux, args.out)
+    archives = [win]
+    if args.linux is not None:
+        archives.append(build_linux(args.version, args.linux, args.out))
     sums = args.out / "SHA256SUMS"
     # Write LF explicitly: the checksum file is consumed by both Windows and
     # Linux, and CRLF makes `sha256sum -c` fail on native Linux.
-    sums.write_bytes(("\n".join(f"{sha256(p)}  {p.name}" for p in (win, linux)) + "\n").encode("utf-8"))
+    sums.write_bytes(("\n".join(f"{sha256(p)}  {p.name}" for p in archives) + "\n").encode("utf-8"))
     metadata = {
         "version": args.version,
         "tag": f"v{args.version}",
         "repository": "https://github.com/XiONDiGiTaL/Trinity",
         "built_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        "architectures": ["windows-x64", "linux-x64"],
+        "architectures": ["windows-x64", "linux-x64"] if args.linux is not None else ["windows-x64"],
         "abi": manifest.get("abi"),
         "artifacts": [
             {
@@ -168,7 +187,7 @@ def main() -> None:
                 "bytes": p.stat().st_size,
                 "sha256": sha256(p),
             }
-            for p in (win, linux)
+            for p in archives
         ],
     }
     (args.out / "release.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

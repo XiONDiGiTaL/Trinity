@@ -1,0 +1,67 @@
+name: Release
+
+# A v* tag builds the Windows x64 runtime, packages it with
+# tools/package_release.py and publishes the release with its SHA256SUMS, so a
+# release no longer needs a manual Windows build.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows x64 payload and release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The plugin compiles the host compatibility adapter, so it needs the
+      # host's public headers. They come from an EmblemWeave checkout beside this
+      # repository, which is where CMake looks by default.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XiONDiGiTaL/EmblemWeave
+          path: ../EmblemWeave
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build Trinity.dll
+        shell: cmd
+        run: |
+          set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+          for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
+          if not defined VSPATH (echo no Visual Studio C++ tools & exit /b 1)
+          call "%VSPATH%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
+            -DNXP_NXMOD_ROOT="%GITHUB_WORKSPACE%/../EmblemWeave/engine/fefw-recomp" ^
+            -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF || exit /b 1
+          cmake --build build --config Release --target trinity_core || exit /b 1
+
+      # The packager refuses a manifest or a DLL the launcher would reject, and
+      # a DLL that does not carry trinity.compat. A tag on a commit that predates
+      # the service fails here, not at a user.
+      - name: Package the payload
+        shell: cmd
+        run: |
+          set "VERSION=%GITHUB_REF_NAME%"
+          set "VERSION=%VERSION:v=%"
+          python tools\package_release.py --version "%VERSION%" --windows build\Release\Trinity.dll --out dist || exit /b 1
+          type dist\SHA256SUMS
+
+      - name: Publish the release
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set "VERSION=%GITHUB_REF_NAME%"
+          set "VERSION=%VERSION:v=%"
+          gh release create "%GITHUB_REF_NAME%" "dist\Trinity-v%VERSION%-windows-x64.zip" "dist\SHA256SUMS" ^
+            --title "Trinity %VERSION%" ^
+            --notes "Windows x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes trinity.compat version 1 through trinity.registry."

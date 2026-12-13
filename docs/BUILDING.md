@@ -87,6 +87,22 @@ python Trinity/tools/check_fefw_deadline.py --exe X:\fefw-recomp-0.2.13\fefw.exe
 
 The default grace window is 15 seconds past the deadline, matching the runtime's bounded teardown. A shell wrapper that checks only `$?` cannot distinguish the deadline exit from GNU `timeout`'s own `124`.
 
+## Releases
+
+Push a `v*` tag. [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds `Trinity.dll` on `windows-latest`, packages it with `tools/package_release.py`, and publishes the release with the archive and its `SHA256SUMS`. You do not build on Windows by hand.
+
+Before you tag, set the same version in both places: `kPluginVersion` in [`plugins/trinity_core/trinity_plugin.cpp`](../plugins/trinity_core/trinity_plugin.cpp) and `version` in [`plugins/trinity_core/plugin.json`](../plugins/trinity_core/plugin.json). The workflow stops if the tag and `plugin.json` differ.
+
+The launcher installs a release only when the asset name ends in `-windows-x64.zip`, the archive holds `TrinityCore/plugin.json` and `TrinityCore/exefs/Trinity.dll`, and `SHA256SUMS` names that file. The packager writes that layout and refuses a DLL that does not carry `trinity.compat`, so a tag on a commit that predates the service fails in CI.
+
+To package by hand:
+
+```text
+python tools/package_release.py --version 0.4.0 --windows build/Release/Trinity.dll --out dist
+```
+
+Add `--linux build-linux/libTrinity.so` to publish the Linux archive too. Without it, the release carries only the Windows one.
+
 ## What the tests do not prove
 
 The harnesses exercise the ABI, the adapter and the reference plugin. They do not prove a game runtime, a rendered panel in every host, or gameplay. Record runtime results in [COMPATIBILITY.md](COMPATIBILITY.md) at the level actually observed.
