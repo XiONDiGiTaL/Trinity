@@ -1,8 +1,8 @@
 name: Release
 
-# A v* tag builds the Windows x64 runtime, packages it with
+# A v* tag builds the runtime on Windows and Linux, packages both archives with
 # tools/package_release.py and publishes the release with its SHA256SUMS, so a
-# release no longer needs a manual Windows build.
+# release no longer needs a manual build on either platform.
 on:
   push:
     tags: ["v*"]
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   windows:
-    name: Windows x64 payload and release
+    name: Build Trinity.dll
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -28,9 +28,6 @@ jobs:
         with:
           repository: XiONDiGiTaL/EmblemWeave
           path: ../EmblemWeave
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
 
       - name: Build Trinity.dll
         shell: cmd
@@ -44,24 +41,77 @@ jobs:
             -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF || exit /b 1
           cmake --build build --config Release --target trinity_core || exit /b 1
 
-      # The packager refuses a manifest or a DLL the launcher would reject, and
-      # a DLL that does not carry trinity.compat. A tag on a commit that predates
-      # the service fails here, not at a user.
-      - name: Package the payload
-        shell: cmd
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trinity-windows
+          path: build/Release/Trinity.dll
+          if-no-files-found: error
+
+  linux:
+    name: Build libTrinity.so
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XiONDiGiTaL/EmblemWeave
+          path: ../EmblemWeave
+      - name: Install the build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y cmake ninja-build g++
+
+      - name: Build libTrinity.so
         run: |
-          set "VERSION=%GITHUB_REF_NAME%"
-          set "VERSION=%VERSION:v=%"
-          python tools\package_release.py --version "%VERSION%" --windows build\Release\Trinity.dll --out dist || exit /b 1
-          type dist\SHA256SUMS
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DNXP_NXMOD_ROOT="$GITHUB_WORKSPACE/../EmblemWeave/engine/fefw-recomp" \
+            -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF
+          cmake --build build-linux --target trinity_core -j 4
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trinity-linux
+          path: build-linux/libTrinity.so
+          if-no-files-found: error
+
+  release:
+    name: Package and publish
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: trinity-windows
+          path: build/Release
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: trinity-linux
+          path: build-linux
+
+      # The packager refuses a manifest or a binary the launcher would reject,
+      # and a binary that does not carry trinity.compat. A tag on a commit that
+      # predates the service fails here, not at a user.
+      - name: Package the payload
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python tools/package_release.py --version "$VERSION" \
+            --windows build/Release/Trinity.dll \
+            --linux build-linux/libTrinity.so \
+            --out dist
+          cat dist/SHA256SUMS
 
       - name: Publish the release
-        shell: cmd
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set "VERSION=%GITHUB_REF_NAME%"
-          set "VERSION=%VERSION:v=%"
-          gh release create "%GITHUB_REF_NAME%" "dist\Trinity-v%VERSION%-windows-x64.zip" "dist\SHA256SUMS" ^
-            --title "Trinity %VERSION%" ^
-            --notes "Windows x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes trinity.compat version 1 through trinity.registry."
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/Trinity-v$VERSION-windows-x64.zip" \
+            "dist/Trinity-v$VERSION-linux-x64.tar.gz" \
+            "dist/SHA256SUMS" \
+            --title "Trinity $VERSION" \
+            --notes "Windows x64 and Linux x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes trinity.compat version 1 through trinity.registry."

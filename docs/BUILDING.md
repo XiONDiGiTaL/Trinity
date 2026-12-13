@@ -89,7 +89,7 @@ The default grace window is 15 seconds past the deadline, matching the runtime's
 
 ## Releases
 
-Push a `v*` tag. [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds `Trinity.dll` on `windows-latest`, packages it with `tools/package_release.py`, and publishes the release with the archive and its `SHA256SUMS`. You do not build on Windows by hand.
+Push a `v*` tag. [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds `Trinity.dll` on `windows-latest` and `libTrinity.so` on `ubuntu-latest`, packages both with `tools/package_release.py`, and publishes the release with the two archives and their `SHA256SUMS`. You do not build by hand on either platform.
 
 Before you tag, set the same version in both places: `kPluginVersion` in [`plugins/trinity_core/trinity_plugin.cpp`](../plugins/trinity_core/trinity_plugin.cpp) and `version` in [`plugins/trinity_core/plugin.json`](../plugins/trinity_core/plugin.json). The workflow stops if the tag and `plugin.json` differ.
 
@@ -101,7 +101,7 @@ To package by hand:
 python tools/package_release.py --version 0.4.0 --windows build/Release/Trinity.dll --out dist
 ```
 
-Add `--linux build-linux/libTrinity.so` to publish the Linux archive too. Without it, the release carries only the Windows one.
+Add `--linux build-linux/libTrinity.so` to write the Linux archive as well. `--linux` is optional, so a host that needs only the Windows runtime can package one archive; the workflow always passes both.
 
 ## What the tests do not prove
 
