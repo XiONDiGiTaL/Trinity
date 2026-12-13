@@ -296,12 +296,16 @@ int registry_withdraw(const char* provider, const char* name) {
     const int name_rc = provider_error(provider);
     if (name_rc != TRINITY_REGISTRY_OK) return name_rc;
     if (!canonical_name(name)) return TRINITY_REGISTRY_ERR_NAME;
+    // The core's services live as long as the module, and the registry cannot
+    // tell one caller from another, so no caller may withdraw them.
+    if (std::string_view(provider) == kCoreProvider) return TRINITY_REGISTRY_ERR_NAMESPACE;
 
     try {
         State& s = state();
         std::lock_guard<std::mutex> lock(s.mu);
         const auto it = s.entries.find(std::string_view(name));
         if (it == s.entries.end()) return TRINITY_REGISTRY_ERR_NOT_FOUND;
+        if (*it->second.provider == kCoreProvider) return TRINITY_REGISTRY_ERR_NAMESPACE;
         if (*it->second.provider != provider) return TRINITY_REGISTRY_ERR_NOT_OWNER;
         s.entries.erase(it);
         if (s.generation != UINT32_MAX) ++s.generation;
@@ -363,6 +367,7 @@ int registry_withdraw_provider(const char* provider) {
     if (!provider) return TRINITY_REGISTRY_ERR_ARGUMENT;
     const int provider_rc = provider_error(provider);
     if (provider_rc != TRINITY_REGISTRY_OK) return provider_rc;
+    if (std::string_view(provider) == kCoreProvider) return TRINITY_REGISTRY_ERR_NAMESPACE;
 
     size_t removed = 0;
     try {

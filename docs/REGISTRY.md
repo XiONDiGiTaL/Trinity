@@ -152,6 +152,11 @@ Rules, also enforced by `check_name` and `provide`:
   namespace. Its interface names begin with `trinity.` instead, so the core can
   publish `trinity.compat` beside `trinity.registry`. No other provider may use
   that namespace, and the core may not publish outside it.
+- The core's registrations cannot be withdrawn. `withdraw` and
+  `withdraw_provider` refuse the core provider with
+  `TRINITY_REGISTRY_ERR_NAMESPACE`, and an entry owned by the core is refused
+  the same way. The registry cannot tell one caller from another, so the only
+  safe rule is that nobody removes them; they live as long as the module.
 - `trinity`, `nxp`, every host canonical prefix and host alias, and the
   reserved first segments from `docs/PREFIXES.md` cannot be claimed as the
   first provider segment. The current list includes `trinity`, `nxp`,

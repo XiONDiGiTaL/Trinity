@@ -132,12 +132,13 @@ int main() {
     check(reg->provide(TRINITY_COMPAT_PROVIDER, TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION, &other) ==
               TRINITY_REGISTRY_ERR_CONFLICT,
           "a different table for the same name is refused");
-    check(reg->withdraw("someone.else", TRINITY_COMPAT_INTERFACE) == TRINITY_REGISTRY_ERR_NOT_OWNER,
-          "only the provider may withdraw it");
-    check(reg->withdraw(TRINITY_COMPAT_PROVIDER, TRINITY_COMPAT_INTERFACE) == TRINITY_REGISTRY_OK,
-          "the provider withdraws it");
-    check(reg->lookup(TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION) == nullptr,
-          "a withdrawn interface is no longer found");
+    check(reg->withdraw("someone.else", TRINITY_COMPAT_INTERFACE) == TRINITY_REGISTRY_ERR_NAMESPACE,
+          "a plugin cannot withdraw the core's interface");
+    check(reg->withdraw(TRINITY_COMPAT_PROVIDER, TRINITY_COMPAT_INTERFACE) ==
+              TRINITY_REGISTRY_ERR_NAMESPACE,
+          "no caller may withdraw the core's interface");
+    check(reg->lookup(TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION) == found,
+          "the refused withdrawal leaves the service in place");
 
     if (failures == 0) {
         std::printf("compat interface: all checks passed\n");

@@ -38,7 +38,9 @@ extern "C" {
 /* The module's own provider identity. It is the only provider allowed to
  * publish inside the reserved `trinity` namespace, and its interface names
  * start with `trinity.` rather than with the provider string. Every other
- * provider is refused there with TRINITY_REGISTRY_ERR_NAMESPACE. */
+ * provider is refused there with TRINITY_REGISTRY_ERR_NAMESPACE. Its
+ * registrations cannot be withdrawn: withdraw and withdraw_provider refuse the
+ * core provider, because the registry cannot tell one caller from another. */
 #define TRINITY_REGISTRY_CORE_PROVIDER "trinity.core"
 
 /* The exported discovery symbol in Trinity.dll / libTrinity.so. */

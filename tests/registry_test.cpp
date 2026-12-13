@@ -213,8 +213,11 @@ void test_provide_lookup_and_conflicts() {
               TRINITY_REGISTRY_OK,
           "the core registers in its own namespace");
     check(registry->lookup("trinity.compat", 1) == &table_one, "a plugin finds the core interface");
-    check(registry->withdraw(TRINITY_REGISTRY_CORE_PROVIDER, "trinity.compat") == TRINITY_REGISTRY_OK,
-          "the core withdraws its own interface");
+    check(registry->withdraw(TRINITY_REGISTRY_CORE_PROVIDER, "trinity.compat") ==
+              TRINITY_REGISTRY_ERR_NAMESPACE,
+          "the core's interface cannot be withdrawn");
+    check(registry->lookup("trinity.compat", 1) == &table_one,
+          "the refused withdrawal leaves the core interface");
 }
 
 void test_withdrawal_and_stability() {
@@ -279,6 +282,8 @@ void test_withdrawal_and_stability() {
     check(registry->generation() == after_provider, "empty provider-wide withdrawal does not bump");
     check(registry->withdraw_provider("nxp.registry") == TRINITY_REGISTRY_ERR_NAMESPACE,
           "protected provider-wide withdrawal");
+    check(registry->withdraw_provider(TRINITY_REGISTRY_CORE_PROVIDER) == TRINITY_REGISTRY_ERR_NAMESPACE,
+          "the core's registrations cannot be withdrawn");
 }
 
 void test_enumeration() {
