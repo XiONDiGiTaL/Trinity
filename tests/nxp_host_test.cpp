@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "nxp/nxp.h"
+#include "trinity/compat_interface.h"
+#include "trinity/registry.h"
 
 namespace {
 
@@ -381,6 +383,39 @@ int main(int argc, char** argv) {
             close_module(module);
             return 1;
         }
+
+        // A plugin reaches the compatibility service the same way: resolve the
+        // registry from the module, then look the service up by name and
+        // version. The module publishes it during init.
+        auto get_interface = reinterpret_cast<TrinityGetInterfaceFn>(module_symbol(module, TRINITY_REGISTRY_ENTRY));
+        const auto* registry = get_interface
+                                   ? static_cast<const TrinityRegistryApi*>(
+                                         get_interface(TRINITY_REGISTRY_INTERFACE, TRINITY_REGISTRY_VERSION))
+                                   : nullptr;
+        const auto* compat = registry
+                                 ? static_cast<const TrinityCompatApi*>(
+                                       registry->lookup(TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION))
+                                 : nullptr;
+        if (!compat || compat->size < TRINITY_COMPAT_API_V1_SIZE) {
+            std::fprintf(stderr, "the module did not publish %s v%u\n", TRINITY_COMPAT_INTERFACE,
+                         TRINITY_COMPAT_VERSION);
+            close_module(module);
+            return 1;
+        }
+        TrinityCompatRequest request{};
+        request.size = sizeof(request);
+        request.version = TRINITY_COMPAT_VERSION;
+        request.host_id = "nxp-test-host";
+        const char* report = compat->analyze(&request, ".");
+        const char* status = report ? compat->status_of(report) : nullptr;
+        if (!report || !status) {
+            std::fprintf(stderr, "%s returned no usable report\n", TRINITY_COMPAT_INTERFACE);
+            if (report) compat->free_report(report);
+            close_module(module);
+            return 1;
+        }
+        std::printf("    %s v%u answers: %s\n", TRINITY_COMPAT_INTERFACE, compat->version, status);
+        compat->free_report(report);
     }
 
     g.toggle_checkbox = true;

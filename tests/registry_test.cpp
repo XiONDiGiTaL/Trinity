@@ -132,8 +132,13 @@ void test_api_and_validation() {
     check(registry->check_name("mikel.charloader", "other.project.roster") ==
               TRINITY_REGISTRY_ERR_NAMESPACE,
           "interface outside provider");
-    check(registry->check_name("trinity.core", "trinity.core.panel") == TRINITY_REGISTRY_ERR_NAMESPACE,
-          "trinity namespace is protected");
+    check(registry->check_name(TRINITY_REGISTRY_CORE_PROVIDER, "trinity.compat") == TRINITY_REGISTRY_OK,
+          "the core publishes in the trinity namespace");
+    check(registry->check_name(TRINITY_REGISTRY_CORE_PROVIDER, "nxp.registry.api") ==
+              TRINITY_REGISTRY_ERR_NAMESPACE,
+          "the core is bound to the trinity namespace");
+    check(registry->check_name("example.provider", "trinity.compat") == TRINITY_REGISTRY_ERR_NAMESPACE,
+          "trinity namespace is protected from plugins");
     check(registry->check_name("nxp.registry", "nxp.registry.api") == TRINITY_REGISTRY_ERR_NAMESPACE,
           "nxp namespace is protected");
     check(registry->check_name("core.thing", "core.thing.api") == TRINITY_REGISTRY_ERR_NAMESPACE,
@@ -164,7 +169,7 @@ void test_provide_lookup_and_conflicts() {
     check(registry->provide("mikel.charloader", "mikel.charloader.roster", 0, &table_one) ==
               TRINITY_REGISTRY_ERR_VERSION,
           "version zero");
-    check(registry->provide("trinity.core", "trinity.core.roster", 1, &table_one) ==
+    check(registry->provide(TRINITY_REGISTRY_CORE_PROVIDER, "nxp.registry.api", 1, &table_one) ==
               TRINITY_REGISTRY_ERR_NAMESPACE,
           "reserved registration");
     check(registry->provide("mikel.charloader", "other.project.roster", 1, &table_one) ==
@@ -202,6 +207,14 @@ void test_provide_lookup_and_conflicts() {
           "second provider registration");
     check(registry->lookup("other.project.data", 2) == &table_three, "newer table satisfies older caller");
     check(registry->lookup("other.project.data", 4) == nullptr, "too-new caller is rejected");
+
+    // The core is the one provider allowed inside the reserved namespace.
+    check(registry->provide(TRINITY_REGISTRY_CORE_PROVIDER, "trinity.compat", 1, &table_one) ==
+              TRINITY_REGISTRY_OK,
+          "the core registers in its own namespace");
+    check(registry->lookup("trinity.compat", 1) == &table_one, "a plugin finds the core interface");
+    check(registry->withdraw(TRINITY_REGISTRY_CORE_PROVIDER, "trinity.compat") == TRINITY_REGISTRY_OK,
+          "the core withdraws its own interface");
 }
 
 void test_withdrawal_and_stability() {
@@ -264,7 +277,7 @@ void test_withdrawal_and_stability() {
     check(registry->withdraw_provider("mikel.charloader") == TRINITY_REGISTRY_OK,
           "provider-wide withdrawal is idempotent");
     check(registry->generation() == after_provider, "empty provider-wide withdrawal does not bump");
-    check(registry->withdraw_provider("trinity.core") == TRINITY_REGISTRY_ERR_NAMESPACE,
+    check(registry->withdraw_provider("nxp.registry") == TRINITY_REGISTRY_ERR_NAMESPACE,
           "protected provider-wide withdrawal");
 }
 

@@ -148,6 +148,10 @@ Rules, also enforced by `check_name` and `provide`:
 - Provider length is at most 127 bytes; interface name length is at most 255.
 - A provider has exactly two segments. The interface adds at least one segment.
 - The interface must begin with the exact provider string followed by `.`.
+- One exception: the core provider `trinity.core` owns the reserved `trinity`
+  namespace. Its interface names begin with `trinity.` instead, so the core can
+  publish `trinity.compat` beside `trinity.registry`. No other provider may use
+  that namespace, and the core may not publish outside it.
 - `trinity`, `nxp`, every host canonical prefix and host alias, and the
   reserved first segments from `docs/PREFIXES.md` cannot be claimed as the
   first provider segment. The current list includes `trinity`, `nxp`,

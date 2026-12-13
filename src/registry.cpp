@@ -28,6 +28,12 @@ constexpr uint32_t kMaxEntries = 4096;
 constexpr size_t kMaxRejections = 32;
 constexpr size_t kMaxSegment = 63;
 
+// The module's own identity. It is the one provider allowed inside the
+// reserved `trinity` namespace, where the core publishes its services beside
+// trinity.registry. Every other provider stays out.
+constexpr const char* kCoreProvider = "trinity.core";
+constexpr const char* kCoreNamespace = "trinity";
+
 const char* const kReservedFirstSegments[] = {
     "trinity", "nxp", "emblemweave", "ew", "fefw-recomp", "fefw",
     "obeliskchamber", "obelisk-chamber", "oc", "core", "hub", "ui",
@@ -114,7 +120,9 @@ int provider_error(const char* provider) {
     if (!valid_segment(value.substr(0, dot)) || !valid_segment(value.substr(dot + 1))) {
         return TRINITY_REGISTRY_ERR_NAME;
     }
-    if (reserved_first_segment(value)) return TRINITY_REGISTRY_ERR_NAMESPACE;
+    if (reserved_first_segment(value) && value != std::string_view(kCoreProvider)) {
+        return TRINITY_REGISTRY_ERR_NAMESPACE;
+    }
     return TRINITY_REGISTRY_OK;
 }
 
@@ -129,10 +137,15 @@ int provider_name_error(const char* provider, const char* name) {
         return TRINITY_REGISTRY_ERR_NAME;
     }
     if (name_value.size() == provider_value.size()) return TRINITY_REGISTRY_ERR_NAME;
-    if (!starts_with(name_value, provider_value) || name_value[provider_value.size()] != '.') {
+    // The core owns the whole `trinity` namespace, so its names start with
+    // `trinity.` rather than with its provider string. Every other provider
+    // must start its names with the exact provider string.
+    const bool core = provider_value == kCoreProvider;
+    const std::string_view prefix = core ? std::string_view(kCoreNamespace) : provider_value;
+    if (!starts_with(name_value, prefix) || name_value[prefix.size()] != '.') {
         return TRINITY_REGISTRY_ERR_NAMESPACE;
     }
-    const std::string_view local = name_value.substr(provider_value.size() + 1);
+    const std::string_view local = name_value.substr(prefix.size() + 1);
     if (local.empty()) return TRINITY_REGISTRY_ERR_NAME;
     return TRINITY_REGISTRY_OK;
 }

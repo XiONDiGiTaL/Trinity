@@ -233,8 +233,13 @@ endif()
 # What a mod package holds, which format each part is in, and which compatibility class it falls into
 # (include/trinity/compat.h). No host headers and no NXP dependency: a launcher consumes it through the CLI or links the
 # static library. The engine never runs anything from the package.
-add_library(trinity_compat STATIC src/compat/compat.cpp)
+add_library(trinity_compat STATIC src/compat/compat.cpp src/compat/interface.cpp)
 target_include_directories(trinity_compat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+# The runtime module is a shared library and links this engine into itself.
+set_target_properties(trinity_compat PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# The runtime publishes the same analysis as trinity.compat through the
+# registry the module already owns.
+target_link_libraries(trinity_core PRIVATE trinity_compat)
 
 add_executable(trinity-compat tools/compat/main.cpp)
 target_link_libraries(trinity-compat PRIVATE trinity_compat)
@@ -244,4 +249,13 @@ if(TRINITY_BUILD_TESTS)
     add_executable(compat_test tests/compat_test.cpp)
     target_link_libraries(compat_test PRIVATE trinity_compat)
     add_test(NAME compat_analysis COMMAND compat_test)
+
+    # The runtime side: publication, lookup and the report a plugin gets,
+    # through the real registry rather than a stub.
+    add_executable(compat_interface_test tests/compat_interface_test.cpp src/registry.cpp)
+    target_link_libraries(compat_interface_test PRIVATE trinity_compat)
+    target_include_directories(compat_interface_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    add_test(NAME compat_interface COMMAND compat_interface_test)
 endif()

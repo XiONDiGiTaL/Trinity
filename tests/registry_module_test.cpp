@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     // Invalid registrations are rejected without replacing the live entry.
     int dummy = 0;
     const uint32_t generation_before_bad = registry->generation();
-    check(registry->provide("trinity.core", "trinity.core.forbidden", 1, &dummy) ==
+    check(registry->provide(TRINITY_REGISTRY_CORE_PROVIDER, "nxp.registry.forbidden", 1, &dummy) ==
               TRINITY_REGISTRY_ERR_NAMESPACE,
           "reserved namespace rejected");
     check(registry->provide("example.provider", kProviderInterface, 2, &dummy) ==

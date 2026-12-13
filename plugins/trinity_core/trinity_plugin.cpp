@@ -14,6 +14,7 @@
 
 #include "nxp/nxp.h"
 #include "registry_internal.h"
+#include "trinity/compat_interface.h"
 #include "trinity/registry.h"
 
 namespace {
@@ -326,6 +327,24 @@ int plugin_init(const NxpHostApi* host) {
     if (host->plugin_dir) logf_line(NXP_LOG_DEBUG, "plugin directory: %s", host->plugin_dir);
 
     check_prefixes();
+
+    // The compatibility analysis is a runtime service: a plugin asks the
+    // registry for trinity.core.compat and gets the same report the launcher
+    // shows, without linking the engine or reading a second format.
+    if (const auto* registry = static_cast<const TrinityRegistryApi*>(
+            trinity_get_interface(TRINITY_REGISTRY_INTERFACE, TRINITY_REGISTRY_VERSION))) {
+        const int rc = registry->provide(TRINITY_COMPAT_PROVIDER, TRINITY_COMPAT_INTERFACE,
+                                         TRINITY_COMPAT_VERSION, trinity::compat::interface_v1());
+        if (rc == TRINITY_REGISTRY_OK) {
+            char published[160];
+            std::snprintf(published, sizeof(published), "published %s v%u", TRINITY_COMPAT_INTERFACE,
+                          TRINITY_COMPAT_VERSION);
+            log_line(NXP_LOG_INFO, published);
+        } else {
+            logf_line(NXP_LOG_WARN, "%s was not published: %s", TRINITY_COMPAT_INTERFACE,
+                      registry->result_text ? registry->result_text(rc) : "unknown error");
+        }
+    }
 
     if (g_ui) {
         if (!g_ui->panel_add("Trinity", &draw_panel, nullptr)) {

@@ -35,6 +35,12 @@ extern "C" {
 #define TRINITY_REGISTRY_INTERFACE "trinity.registry"
 #define TRINITY_REGISTRY_VERSION 1u
 
+/* The module's own provider identity. It is the only provider allowed to
+ * publish inside the reserved `trinity` namespace, and its interface names
+ * start with `trinity.` rather than with the provider string. Every other
+ * provider is refused there with TRINITY_REGISTRY_ERR_NAMESPACE. */
+#define TRINITY_REGISTRY_CORE_PROVIDER "trinity.core"
+
 /* The exported discovery symbol in Trinity.dll / libTrinity.so. */
 #define TRINITY_REGISTRY_ENTRY "trinity_get_interface"
 

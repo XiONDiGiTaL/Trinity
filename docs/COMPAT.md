@@ -118,6 +118,39 @@ Trinity build. The asset is per platform:
 A static Linux binary is deliberate: the launcher runs on distributions with different glibc versions. The tool has no
 dependency beyond the C++ standard library and the file system.
 
+### 6b. The runtime interface: `trinity.compat`
+
+The runtime publishes the same analysis as a versioned interface, so a plugin asks for it instead of shipping the tool
+or a second database. The provider is `trinity.core`, the module's own identity, and the name is `trinity.compat`:
+
+```c
+const TrinityRegistryApi* registry = (const TrinityRegistryApi*)
+    host->get_interface(host, TRINITY_REGISTRY_INTERFACE, 1);
+const TrinityCompatApi* compat = (const TrinityCompatApi*)
+    registry->lookup(TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION);
+```
+
+The table is in `include/trinity/compat_interface.h` and is published during `plugin_init`, through the registry the
+module already owns. It has four members:
+
+| Member | Answer |
+| --- | --- |
+| `analyze(request, folder)` | The JSON report that `trinity-compat analyze --json` prints, or `NULL` |
+| `free_report(report)` | Releases a report; `NULL` is allowed |
+| `status_of(report)` | The class token, as a static string, or `NULL` for a foreign document |
+| `installable(report)` | `1`, `0`, or `-1` for a foreign document |
+
+The request carries what the caller knows: `host_build`, `host_id`, `host_game` and `source`. Every string may be
+`NULL`, and a caller written for an older request still works, because the provider reads a member only when `size`
+covers it. The report is the same document the launcher shows, so a plugin, a launcher and a tool cannot disagree.
+
+The call reads files and may take a few milliseconds. Do not call it from a panel callback; call it from a worker and
+show the result on the next frame. The service is optional: a plugin that cannot find the registry, the name or a
+compatible version must continue without it.
+
+`trinity` is a reserved namespace. The core is the one provider allowed inside it, and its names start with `trinity.`
+rather than with its provider string. Every other provider is refused there with `TRINITY_REGISTRY_ERR_NAMESPACE`.
+
 ## 7. Limits
 
 - **No conversion.** The engine classifies and names the conversion; it does not perform one. Applying an IPS patch to
@@ -137,7 +170,9 @@ dependency beyond the C++ standard library and the file system.
 
 | Claim | Level | Where |
 | --- | --- | --- |
-| The engine builds and its tests pass on Linux x64 | C, R | `ctest` in `build-compat`: 12/12, including `compat_analysis` |
+| The engine builds and its tests pass on Linux x64 | C, R | `ctest` in `build-compat`: 13/13, including `compat_analysis` and `compat_interface` |
+| The runtime publishes `trinity.compat` v1 and a plugin gets the same report | C, R | `tests/compat_interface_test.cpp`, and `nxp_host_test libTrinity.so trinity` prints the class it returns |
+| The core is the only provider inside the reserved `trinity` namespace | C, R | `tests/registry_test.cpp` |
 | IPS, IPS32 and PCHTXT parsing, including refusals | C, R | `tests/compat_test.cpp` |
 | A RomFS package is `direct`; a mixed package takes its most demanding part | C, R | `tests/compat_test.cpp` |
 | A patch for another build is refused and both builds are named | C, R | `tests/compat_test.cpp` |
