@@ -289,6 +289,22 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
     if (!g_files) ui->text_disabled("This host has no plugin-scoped file interface.");
 }
 
+// The core's own services are available as soon as the module is loaded, the
+// way trinity.registry is: a launcher that loads the module to ask a question
+// has no host table and never calls plugin_init. Registration is idempotent, so
+// the init path below can repeat it.
+struct PublishCoreInterfaces {
+    PublishCoreInterfaces() {
+        const auto* registry = static_cast<const TrinityRegistryApi*>(
+            trinity_get_interface(TRINITY_REGISTRY_INTERFACE, TRINITY_REGISTRY_VERSION));
+        if (!registry) return;
+        registry->provide(TRINITY_COMPAT_PROVIDER, TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION,
+                          trinity::compat::interface_v1());
+    }
+};
+
+const PublishCoreInterfaces kPublishCoreInterfaces;
+
 int plugin_early(const NxpHostApi* host) {
     if (!host || host->abi_version != NXP_ABI_VERSION || host->size < NXP_HOST_API_V1_SIZE) {
         return NXP_ERR_HOST_ABI;

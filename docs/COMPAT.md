@@ -130,8 +130,9 @@ const TrinityCompatApi* compat = (const TrinityCompatApi*)
     registry->lookup(TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION);
 ```
 
-The table is in `include/trinity/compat_interface.h` and is published during `plugin_init`, through the registry the
-module already owns. It has four members:
+The table is in `include/trinity/compat_interface.h` and is published as soon as the module is loaded, through the
+registry the module already owns, so a launcher that loads the module to ask a question needs no host table and never
+calls `plugin_init`. The init path registers it again, which is idempotent. It has four members:
 
 | Member | Answer |
 | --- | --- |
