@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Tests for the compatibility engine: the format parsers, the classification of real package shapes, and the refusals.
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "trinity/compat.h"
+
+namespace compat = trinity::compat;
+namespace fs = std::filesystem;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+    if (!ok) {
+        std::printf("FAIL %s\n", what.c_str());
+        ++failures;
+    }
+}
+
+void check_eq(const std::string& got, const std::string& want, const std::string& what) {
+    if (got != want) {
+        std::printf("FAIL %s: got \"%s\", want \"%s\"\n", what.c_str(), got.c_str(), want.c_str());
+        ++failures;
+    }
+}
+
+fs::path scratch() {
+    fs::path dir = fs::temp_directory_path() / "trinity-compat-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    return dir;
+}
+
+void write_file(const fs::path& path, const std::string& bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+std::vector<uint8_t> bytes_of(const std::string& text) {
+    return std::vector<uint8_t>(text.begin(), text.end());
+}
+
+/// Bytes from explicit values. A string literal cannot carry them: `\x04AB` is one escape, not a byte and two letters.
+std::string bytes(std::initializer_list<int> values) {
+    std::string out;
+    for (int value : values) out.push_back(static_cast<char>(value));
+    return out;
+}
+
+/// A one-record IPS patch: header, offset 0x10, four bytes, EOF.
+std::string ips_patch() {
+    return bytes({'P', 'A', 'T', 'C', 'H', 0x00, 0x00, 0x10, 0x00, 0x04, 'A', 'B', 'C', 'D', 'E', 'O', 'F'});
+}
+
+/// A DLL-shaped file that carries a mod entry point name, as the export table would.
+std::string fake_module(const std::string& entry) {
+    std::string data = "MZ";
+    data.append(200, '\0');
+    data += entry;
+    data.append(64, '\0');
+    return data;
+}
+
+// ---- format parsers ---------------------------------------------------------------------------------------------------
+
+void test_ips() {
+    // PATCH, one record at 0x10 of 4 bytes, EOF. The length is explicit: a std::string built from a literal stops at
+    // the first NUL byte.
+    const compat::IpsPatch parsed = compat::parse_ips(bytes_of(ips_patch()));
+    check(parsed.valid, "an IPS patch with one record is valid");
+    check(parsed.records == 1, "the IPS patch has one record");
+    check(parsed.bytes == 4, "the IPS patch writes four bytes");
+    check(!parsed.wide, "a PATCH header is not IPS32");
+
+    const std::string short_record = bytes({'P', 'A', 'T', 'C', 'H', 0x00, 0x00, 0x10, 0x00, 0x04, 'A', 'B'});
+    const compat::IpsPatch truncated = compat::parse_ips(bytes_of(short_record));
+    check(!truncated.valid, "a truncated IPS record is refused");
+    check(!truncated.error.empty(), "a truncated IPS record names the problem");
+
+    const compat::IpsPatch garbage = compat::parse_ips(bytes_of("hello"));
+    check(!garbage.valid, "a file that is not an IPS patch is refused");
+
+    // IPS32: four-byte offsets.
+    const std::string wide = bytes({'I', 'P', 'S', '3', '2', 0x00, 0x00, 0x00, 0x20, 0x00, 0x02, 'X', 'Y'});
+    const compat::IpsPatch parsed_wide = compat::parse_ips(bytes_of(wide));
+    check(parsed_wide.valid, "an IPS32 patch is valid");
+    check(parsed_wide.wide, "an IPS32 patch is marked wide");
+    check(parsed_wide.bytes == 2, "the IPS32 patch writes two bytes");
+}
+
+void test_pchtxt() {
+    const std::string text =
+        "@nsobid-DB93B0125F4850601D61C3EDDE012F8EB2ECFE77\n"
+        "@flag offset_shift 0x100\n"
+        "// a comment\n"
+        "0123456789ABCDEF 00 01 02 03\n"
+        "0123456789ABCDEF 04 05\n";
+    const compat::PchtxtPatch parsed = compat::parse_pchtxt(text);
+    check(parsed.valid, "a PCHTXT patch is valid");
+    check_eq(parsed.build, "DB93B0125F4850601D61C3EDDE012F8EB2ECFE77", "the PCHTXT build id is read");
+    check(parsed.records == 2, "the PCHTXT patch has two records");
+    check(parsed.bytes == 6, "the PCHTXT patch writes six bytes");
+
+    const compat::PchtxtPatch no_header = compat::parse_pchtxt("0123456789ABCDEF 00\n");
+    check(!no_header.valid, "a PCHTXT file with no header is refused");
+
+    const compat::PchtxtPatch no_records = compat::parse_pchtxt("@nsobid-DB93B0125F4850601D61C3EDDE012F8EB2ECFE77\n");
+    check(!no_records.valid, "a PCHTXT file with no records is refused");
+}
+
+void test_helpers() {
+    check(compat::has_mod_entry(bytes_of(fake_module("nxp_get_plugin"))), "nxp_get_plugin is a mod entry point");
+    check(compat::has_mod_entry(bytes_of(fake_module("nxmod_init"))), "nxmod_init is a mod entry point");
+    check(!compat::has_mod_entry(bytes_of(fake_module("DllMain"))), "DllMain alone is not a mod entry point");
+    check_eq(compat::build_from_name("exefs/DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips"),
+             "DB93B0125F4850601D61C3EDDE012F8EB2ECFE77", "a build id is read from a patch name");
+    check(compat::build_from_name("exefs/main.ips").empty(), "a name without a build id gives none");
+}
+
+// ---- package shapes ----------------------------------------------------------------------------------------------------
+
+void test_romfs_only() {
+    const fs::path root = scratch() / "RomfsMod";
+    write_file(root / "romfs" / "GameData" / "Variable.bin", "12345678");
+    write_file(root / "README.txt", "a mod");
+    const compat::Package package = compat::analyze(root.string());
+    check(package.installable, "a RomFS package is installable");
+    check(package.status == compat::Status::Direct, "a RomFS package installs as it is");
+    check(package.platform == compat::Platform::Switch, "a RomFS package is Switch content");
+    check(package.files == 2, "both files are counted");
+}
+
+void test_mixed_package() {
+    const fs::path root = scratch() / "Mixed";
+    write_file(root / "romfs" / "GameData" / "Item.bin", "abcd");
+    write_file(root / "exefs" / "DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips", ips_patch());
+    write_file(root / "exefs" / "CodeMod.dll", fake_module("nxmod_init"));
+    const compat::Package package = compat::analyze(root.string());
+    check(package.installable, "a mixed package is installable");
+    check(package.status == compat::Status::RuntimeIntegration, "a mixed package takes the most demanding part");
+    check(package.components.size() >= 3, "a mixed package reports every part");
+    check_eq(package.target_build, "DB93B0125F4850601D61C3EDDE012F8EB2ECFE77", "the patch build is the package build");
+    bool saw_patch = false, saw_code = false, saw_romfs = false;
+    for (const auto& c : package.components) {
+        if (c.kind == compat::ComponentKind::ExeFsPatch) saw_patch = c.needs_build;
+        if (c.kind == compat::ComponentKind::ExeFsCode) saw_code = c.needs_runtime;
+        if (c.kind == compat::ComponentKind::RomFs) saw_romfs = true;
+    }
+    check(saw_patch, "the patch needs the build");
+    check(saw_code, "the code mod needs the runtime");
+    check(saw_romfs, "the RomFS part is reported");
+}
+
+void test_build_mismatch() {
+    const fs::path root = scratch() / "OtherBuild";
+    write_file(root / "exefs" / "DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips", ips_patch());
+    compat::AnalyzeOptions options;
+    options.host_build = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const compat::Package package = compat::analyze(root.string(), options);
+    check(!package.installable, "a patch for another build is not installable");
+    check(package.status == compat::Status::Unsupported, "a patch for another build is unsupported");
+    bool named = false;
+    for (const auto& line : package.unsupported) {
+        if (line.find("AAAAAAAA") != std::string::npos) named = true;
+    }
+    check(named, "the refusal names the host build");
+}
+
+void test_atmosphere_layout() {
+    const fs::path root = scratch() / "Atmosphere";
+    write_file(root / "atmosphere" / "contents" / "0100ABC000000000" / "romfs" / "GameData" / "Item.bin", "abcd");
+    const compat::Package package = compat::analyze(root.string());
+    check(package.installable, "an Atmosphere layout is installable");
+    check(package.status == compat::Status::Preparation, "an Atmosphere layout needs preparation");
+    bool normalise = false;
+    for (const auto& line : package.conversions) {
+        if (line.find("normalise") != std::string::npos) normalise = true;
+    }
+    check(normalise, "the conversion to romfs/ is named");
+}
+
+void test_emulator_only() {
+    const fs::path root = scratch() / "EmulatorOnly";
+    write_file(root / "exefs" / "Plugin.nro", "NRO0");
+    write_file(root / "install.bat", "@echo off\n");
+    const compat::Package package = compat::analyze(root.string());
+    check(!package.installable, "an emulator-only package is not installable");
+    check(package.status == compat::Status::NativePortRequired, "an NRO plugin needs a native port");
+    check(package.platform == compat::Platform::Emulator, "the package is emulator content");
+    check(package.unsupported.size() >= 2, "both refusals are reported");
+}
+
+void test_plugin_manifest() {
+    const fs::path good = scratch() / "PluginGood";
+    write_file(good / "plugin.json",
+               "{\"schema\":1,\"id\":\"org.example.mod\",\"version\":\"1.2.0\",\"abi\":{\"min\":1,\"max\":1},"
+               "\"hosts\":[\"emblemweave\"],\"capabilities\":[\"nxp.ui\"],\"entry\":{\"windows\":\"Mod.dll\"}}");
+    write_file(good / "exefs" / "Mod.dll", fake_module("nxp_get_plugin"));
+    compat::AnalyzeOptions options;
+    options.host_id = "emblemweave";
+    const compat::Package package = compat::analyze(good.string(), options);
+    check(package.installable, "a plugin package with its module is installable");
+    check(package.status == compat::Status::RuntimeIntegration, "a plugin package needs the runtime");
+    check_eq(package.version, "1.2.0", "the manifest version is read");
+    check(package.capabilities.size() == 1, "the manifest capabilities are read");
+
+    const fs::path wrong_abi = scratch() / "PluginAbi";
+    write_file(wrong_abi / "plugin.json",
+               "{\"id\":\"org.example.mod\",\"version\":\"1.0.0\",\"abi\":{\"min\":7,\"max\":7},"
+               "\"hosts\":[\"emblemweave\"],\"entry\":{\"windows\":\"Mod.dll\"}}");
+    write_file(wrong_abi / "exefs" / "Mod.dll", fake_module("nxp_get_plugin"));
+    const compat::Package abi = compat::analyze(wrong_abi.string(), options);
+    bool abi_named = false;
+    for (const auto& line : abi.unsupported) {
+        if (line.find("NXP ABI") != std::string::npos) abi_named = true;
+    }
+    check(abi_named, "a plugin for another ABI is refused with the range");
+    bool plugin_unsupported = false;
+    for (const auto& c : abi.components) {
+        if (c.kind == compat::ComponentKind::NativePlugin && c.status == compat::Status::Unsupported) plugin_unsupported = true;
+    }
+    check(plugin_unsupported, "the plugin part of a mismatched package is unsupported");
+
+    const fs::path missing = scratch() / "PluginMissing";
+    write_file(missing / "plugin.json",
+               "{\"id\":\"org.example.mod\",\"version\":\"1.0.0\",\"abi\":{\"min\":1,\"max\":1},"
+               "\"hosts\":[\"emblemweave\"],\"entry\":{\"windows\":\"Mod.dll\"}}");
+    const compat::Package absent = compat::analyze(missing.string(), options);
+    check(!absent.installable, "a manifest with no module is not installable");
+}
+
+void test_unsafe_link() {
+    const fs::path root = scratch() / "Link";
+    write_file(root / "romfs" / "GameData" / "Item.bin", "abcd");
+    std::error_code ec;
+    fs::create_symlink("/etc/passwd", root / "romfs" / "escape", ec);
+    if (ec) {
+        std::printf("SKIP symbolic links are not available here\n");
+        return;
+    }
+    const compat::Package package = compat::analyze(root.string());
+    bool skipped = false;
+    for (const auto& line : package.notes) {
+        if (line.find("skipped a link") != std::string::npos) skipped = true;
+    }
+    check(skipped, "a link out of the package is skipped and reported");
+    check(package.installable, "the rest of the package is still usable");
+}
+
+void test_empty_and_missing() {
+    const fs::path empty = scratch() / "Empty";
+    fs::create_directories(empty);
+    const compat::Package package = compat::analyze(empty.string());
+    check(!package.installable, "an empty folder is not installable");
+    check(package.status == compat::Status::Unsupported, "an empty folder is unsupported");
+
+    const compat::Package missing = compat::analyze((scratch() / "Nope").string());
+    check(!missing.installable, "a missing folder is not installable");
+    check(!missing.unsupported.empty(), "a missing folder says why");
+}
+
+void test_json() {
+    const fs::path root = scratch() / "Json";
+    write_file(root / "romfs" / "GameData" / "Item.bin", "abcd");
+    const compat::Package package = compat::analyze(root.string());
+    const std::string json = compat::to_json(package);
+    check(json.find("\"status\": \"direct\"") != std::string::npos, "the JSON carries the status");
+    check(json.find("\"installable\": true") != std::string::npos, "the JSON carries installability");
+    check(json.find("\"components\"") != std::string::npos, "the JSON carries the components");
+    check(json.find("\"api_version\": 1") != std::string::npos, "the JSON carries the API version");
+}
+
+}  // namespace
+
+int main() {
+    test_ips();
+    test_pchtxt();
+    test_helpers();
+    test_romfs_only();
+    test_mixed_package();
+    test_build_mismatch();
+    test_atmosphere_layout();
+    test_emulator_only();
+    test_plugin_manifest();
+    test_unsafe_link();
+    test_empty_and_missing();
+    test_json();
+    if (failures == 0) {
+        std::printf("compat: all checks passed\n");
+        return 0;
+    }
+    std::printf("compat: %d check(s) failed\n", failures);
+    return 1;
+}

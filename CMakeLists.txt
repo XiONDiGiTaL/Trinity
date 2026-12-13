@@ -228,3 +228,20 @@ if(TRINITY_BUILD_TESTS)
     target_link_libraries(modweave_test PRIVATE trinity_modweave)
     add_test(NAME modweave COMMAND modweave_test)
 endif()
+
+# ---- Compat: package analysis -----------------------------------------------------------------------------------------
+# What a mod package holds, which format each part is in, and which compatibility class it falls into
+# (include/trinity/compat.h). No host headers and no NXP dependency: a launcher consumes it through the CLI or links the
+# static library. The engine never runs anything from the package.
+add_library(trinity_compat STATIC src/compat/compat.cpp)
+target_include_directories(trinity_compat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+add_executable(trinity-compat tools/compat/main.cpp)
+target_link_libraries(trinity-compat PRIVATE trinity_compat)
+target_include_directories(trinity-compat PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+if(TRINITY_BUILD_TESTS)
+    add_executable(compat_test tests/compat_test.cpp)
+    target_link_libraries(compat_test PRIVATE trinity_compat)
+    add_test(NAME compat_analysis COMMAND compat_test)
+endif()
