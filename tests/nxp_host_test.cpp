@@ -416,6 +416,17 @@ int main(int argc, char** argv) {
         }
         std::printf("    %s v%u answers: %s\n", TRINITY_COMPAT_INTERFACE, compat->version, status);
         compat->free_report(report);
+
+        // The core's services cannot be withdrawn by anyone else: the registry
+        // cannot tell one caller from another, so it refuses every caller.
+        if (registry->withdraw_provider(TRINITY_REGISTRY_CORE_PROVIDER) != TRINITY_REGISTRY_ERR_NAMESPACE ||
+            registry->withdraw(TRINITY_REGISTRY_CORE_PROVIDER, TRINITY_COMPAT_INTERFACE) !=
+                TRINITY_REGISTRY_ERR_NAMESPACE ||
+            registry->lookup(TRINITY_COMPAT_INTERFACE, TRINITY_COMPAT_VERSION) != compat) {
+            std::fprintf(stderr, "the core's interface can be withdrawn\n");
+            close_module(module);
+            return 1;
+        }
     }
 
     g.toggle_checkbox = true;
