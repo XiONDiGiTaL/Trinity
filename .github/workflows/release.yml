@@ -37,15 +37,15 @@ jobs:
           for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
           if not defined VSPATH (echo no Visual Studio C++ tools & exit /b 1)
           call "%VSPATH%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
             -DNXP_NXMOD_ROOT="%GITHUB_WORKSPACE%/EmblemWeave/engine/fefw-recomp" ^
             -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF || exit /b 1
-          cmake --build build --config Release --target trinity_core || exit /b 1
+          cmake --build build --target trinity_core || exit /b 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trinity-windows
-          path: build/Release/Trinity.dll
+          path: build/Trinity.dll
           if-no-files-found: error
 
   linux:
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: trinity-windows
-          path: build/Release
+          path: build
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: trinity-linux
@@ -100,7 +100,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           python tools/package_release.py --version "$VERSION" \
-            --windows build/Release/Trinity.dll \
+            --windows build/Trinity.dll \
             --linux build-linux/libTrinity.so \
             --out dist
           cat dist/SHA256SUMS
