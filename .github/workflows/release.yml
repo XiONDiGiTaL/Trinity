@@ -30,6 +30,9 @@ jobs:
           repository: XiONDiGiTaL/EmblemWeave
           path: EmblemWeave
 
+      # clang-cl and lld-link, as tools/build-windows.ps1 uses: the host context
+      # header uses clang vector and atomic extensions that cl.exe cannot
+      # compile.
       - name: Build Trinity.dll
         shell: cmd
         run: |
@@ -37,7 +40,13 @@ jobs:
           for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
           if not defined VSPATH (echo no Visual Studio C++ tools & exit /b 1)
           call "%VSPATH%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          where clang-cl >nul 2>&1
+          if errorlevel 1 choco install llvm --no-progress -y
+          set "PATH=%ProgramFiles%\LLVM\bin;%PATH%"
+          where clang-cl || (echo no clang-cl & exit /b 1)
+          where lld-link || (echo no lld-link & exit /b 1)
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link ^
             -DNXP_NXMOD_ROOT="%GITHUB_WORKSPACE%/EmblemWeave/engine/fefw-recomp" ^
             -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF || exit /b 1
           cmake --build build --target trinity_core || exit /b 1
