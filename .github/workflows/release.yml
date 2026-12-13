@@ -3,9 +3,21 @@ name: Release
 # A v* tag builds the runtime on Windows and Linux, packages both archives with
 # tools/package_release.py and publishes the release with its SHA256SUMS, so a
 # release no longer needs a manual build on either platform.
+#
+# A manual run (workflow_dispatch) does the same two builds and the same
+# packaging, and stops before publishing. Use it to test the pipeline before the
+# first v* tag exists: the archives are built, checked by the packager, summed
+# and then discarded. Pass `version` to name them; without it the version comes
+# from CMakeLists.txt.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for the archive names (default: CMakeLists.txt)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -104,19 +116,42 @@ jobs:
           name: trinity-linux
           path: build-linux
 
+      # A tag names the version. A manual run has no tag, so it takes the input
+      # and falls back to the project version in CMakeLists.txt.
+      - name: Resolve the version
+        id: version
+        run: |
+          VERSION=""
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          if [ -z "$VERSION" ]; then
+            VERSION="$(sed -n 's/^project([^ ]* VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "no version: pass the workflow_dispatch input 'version' or set one in CMakeLists.txt"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Trinity $VERSION"
+
       # The packager refuses a manifest or a binary the launcher would reject,
       # and a binary that does not carry trinity.compat. A tag on a commit that
       # predates the service fails here, not at a user.
       - name: Package the payload
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          python tools/package_release.py --version "$VERSION" \
+          python tools/package_release.py --version "${{ steps.version.outputs.version }}" \
             --windows build/Trinity.dll \
             --linux build-linux/libTrinity.so \
             --out dist
           cat dist/SHA256SUMS
 
+      # Only a tag publishes. A manual run ends here, after the two builds and
+      # the packaging, so the pipeline can be tested without a release.
       - name: Publish the release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
