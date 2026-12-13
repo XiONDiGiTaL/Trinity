@@ -105,6 +105,19 @@ EmblemWeave is the first host: `apps/emblemweave/src/compat.rs` runs the tool an
 
 A host that wants the analysis in-process links `trinity_compat` and calls `trinity::compat::analyze`.
 
+### 6a. Shipping the tool with a host
+
+EmblemWeave embeds the tool and writes it to `<data>/tools/trinity-compat/` on start, so a clean install needs no
+Trinity build. The asset is per platform:
+
+| Platform | Asset | Build |
+| --- | --- | --- |
+| Linux x64 | `assets/compat/trinity-compat` | `g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp tools/compat/main.cpp -o trinity-compat` |
+| Windows x64 | `assets/compat/trinity-compat.exe` | `cmake --build build --config Release --target trinity-compat` (Visual Studio 2022), or `x86_64-w64-mingw32-g++ -std=c++17 -O2 -static ...` |
+
+A static Linux binary is deliberate: the launcher runs on distributions with different glibc versions. The tool has no
+dependency beyond the C++ standard library and the file system.
+
 ## 7. Limits
 
 - **No conversion.** The engine classifies and names the conversion; it does not perform one. Applying an IPS patch to
