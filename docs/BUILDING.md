@@ -53,13 +53,27 @@ build-linux/libTrinity.so
 build-linux/libNxpDemo.so
 build-linux/libTrinityRegistryProvider.so
 build-linux/libTrinityRegistryConsumer.so
+build-linux/trinity-compat
+build-linux/libtrinity_win32_compat.a
+build-linux/ports/port_one_tend.so ... port_level_up_reroll.so
 build-linux/nxp_host_test
 build-linux/nxmod_adapter_test
 build-linux/registry_test
 build-linux/registry_module_test
+build-linux/compat_test
+build-linux/compat_interface_test
+build-linux/win32_compat_test
+build-linux/port_harness
 ```
 
-The Linux output is an ELF64 x86-64 shared object. `readelf -h`, `nm -D` and `ldd` are part of the verification; a renamed Windows DLL is not a Linux build. No Linux game launcher or game runtime exists in this workspace, so the Linux claim stops at native loading.
+The Linux output is an ELF64 x86-64 shared object. `readelf -h`, `nm -D` and `ldd` are part of the verification; a renamed Windows DLL is not a Linux build. When the EmblemWeave NxModApi headers are present, Linux builds also compile the POSIX Win32 shim and the eight source ports in `ports/` (see [`LINUX-CODE-MODS.md`](LINUX-CODE-MODS.md)). `TRINITY_BUILD_PORTS=OFF` skips them. The static `trinity-compat` tool can be built for an older-distribution launcher with:
+
+```bash
+g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp tools/compat/main.cpp -o trinity-compat
+strip trinity-compat
+```
+
+The native Linux EmblemWeave runtime loads ELF `.so` code mods; game-data gameplay with third-party Linux mods is still unverified on this machine.
 
 ## Tests
 

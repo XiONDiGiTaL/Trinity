@@ -59,7 +59,10 @@ A package may hold several kinds at once. That is the normal case, not an except
 - **IPS32**: `IPS32` header, 4-byte offsets, `EEOF` ends it.
 - **PCHTXT**: `@nsobid-<build>` gives the build, `@flag` lines are accepted, `offset data` lines are counted. A file
   with no header or no records is refused.
-- **Native modules**: the entry-point names are searched in the first 4 MiB. A DLL with none of them is not a code mod.
+- **Native modules**: `src/compat/binary.cpp` inspects PE32/PE32+ and ELF32/ELF64 headers, sections, exports, imports,
+  delay imports, dependencies, relocations/TLS/exception/CLR metadata and compiler hints without executing the file.
+  A module with none of `nxp_get_plugin`, `nxmod_init` or `nxmod_early` is not a code mod. Portability classes and
+  host artifact selection are described in [LINUX-CODE-MODS.md](LINUX-CODE-MODS.md).
 - **Build ids**: 32 or 40 hex digits in a patch file name, or in a PCHTXT header.
 
 The parsers are total: any byte sequence gives either a valid patch or a reason. They are tested in
@@ -88,7 +91,10 @@ The parsers are total: any byte sequence gives either a valid patch or a reason.
 
 Options: `--host-build ID` refuses a patch made for another build and names both builds; `--host-id ID` checks a
 plugin manifest's `hosts` list; `--host-game ID` is accepted for the same purpose; `--source folder|archive|gamebanana`
-changes the wording only.
+changes the wording only. `--host-platform` and `--host-arch` override the tool's default (its own build platform),
+and `trinity-compat inspect FILE [--json]` reports one DLL or shared object. The v1 JSON keeps all existing keys and
+appends `host_platform`, `host_arch`, `selected_artifact`, component `platform`/`arch`/`binary_format`/`portability`/
+`portability_reason`/`selected` and the `binaries` array.
 
 Exit codes: `0` the package can be installed, `2` it cannot, `1` usage or I/O error.
 
@@ -112,7 +118,7 @@ Trinity build. The asset is per platform:
 
 | Platform | Asset | Build |
 | --- | --- | --- |
-| Linux x64 | `assets/compat/trinity-compat` | `g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp tools/compat/main.cpp -o trinity-compat` |
+| Linux x64 | `assets/compat/trinity-compat` | `g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp tools/compat/main.cpp -o trinity-compat` |
 | Windows x64 | `assets/compat/trinity-compat.exe` | `cmake --build build --config Release --target trinity-compat` (Visual Studio 2022), or `x86_64-w64-mingw32-g++ -std=c++17 -O2 -static ...` |
 
 A static Linux binary is deliberate: the launcher runs on distributions with different glibc versions. The tool has no
@@ -143,7 +149,8 @@ calls `plugin_init`. The init path registers it again, which is idempotent. It h
 
 The request carries what the caller knows: `host_build`, `host_id`, `host_game` and `source`. Every string may be
 `NULL`, and a caller written for an older request still works, because the provider reads a member only when `size`
-covers it. The report is the same document the launcher shows, so a plugin, a launcher and a tool cannot disagree.
+covers it. Version 1 requests have no host platform field: the provider defaults artifact selection to the platform and
+architecture of the loaded module (`linux`/`x64` or `windows`/`x64`). The report is the same document the launcher shows, so a plugin, a launcher and a tool cannot disagree.
 
 The call reads files and may take a few milliseconds. Do not call it from a panel callback; call it from a worker and
 show the result on the next frame. The service is optional: a plugin that cannot find the registry, the name or a
@@ -182,6 +189,9 @@ rather than with its provider string. Every other provider is refused there with
 | A plugin manifest with the wrong ABI is refused with the range | C, R | `tests/compat_test.cpp` |
 | A link out of the package is skipped and reported | C, R | `tests/compat_test.cpp` |
 | Real GameBanana packages classify as expected | C, R | `trinity-compat analyze` on the extracted `Bigger Bonuses` ZIP, the installed `birb` code mod and the installed `Gift Helper (Lichii)` PCHTXT patch |
+| Synthetic PE32/PE32+ and ELF64 inspection, dependency classification, host artifact selection and refusals | C, R | `tests/compat_test.cpp`; 23/23 CTest cases pass on Arch Linux x64 |
+| Eight real mod DLLs inspected without execution | C, R | `trinity-compat inspect` in `docs/LINUX-CODE-MODS.md` section 7 |
+| Eight Linux source ports compiled, loaded and entered with a synthetic host | C, L, I | `port_loader_harness`; no game data, so not gameplay-verified |
 | EmblemWeave shows the same answer | C, R | `EmblemWeave --compat PATH` on the same three folders |
 | Windows build | N | Not built here |
 | A package documented as fefw-recomp compatible, end to end | N | The patch build id matches the host build, but no build was run |

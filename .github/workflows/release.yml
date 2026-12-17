@@ -84,17 +84,19 @@ jobs:
       - name: Install the build tools
         run: sudo apt-get update -qq && sudo apt-get install -y cmake ninja-build g++
 
-      - name: Build libTrinity.so
+      - name: Build libTrinity.so and trinity-compat
         run: |
           cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DNXP_NXMOD_ROOT="$GITHUB_WORKSPACE/EmblemWeave/engine/fefw-recomp" \
             -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF
-          cmake --build build-linux --target trinity_core -j 4
+          cmake --build build-linux --target trinity_core trinity-compat -j 4
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trinity-linux
-          path: build-linux/libTrinity.so
+          path: |
+            build-linux/libTrinity.so
+            build-linux/trinity-compat
           if-no-files-found: error
 
   release:
@@ -145,6 +147,7 @@ jobs:
           python tools/package_release.py --version "${{ steps.version.outputs.version }}" \
             --windows build/Trinity.dll \
             --linux build-linux/libTrinity.so \
+            --compat build-linux/trinity-compat \
             --out dist
           cat dist/SHA256SUMS
 

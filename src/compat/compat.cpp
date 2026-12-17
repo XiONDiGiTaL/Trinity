@@ -181,6 +181,36 @@ void keep(Component& c, const std::string& rel, size_t limit) {
     if (c.files.size() < limit) c.files.push_back(rel);
 }
 
+bool exists_in_package(const fs::path& root, const std::string& rel) {
+    std::error_code ec;
+    const fs::path base = root;
+    if (fs::is_regular_file(base / fs::u8path(rel), ec)) return true;
+    if (fs::is_regular_file(base / "exefs" / fs::u8path(rel), ec)) return true;
+    if (fs::is_regular_file(base / "lib" / fs::u8path(rel), ec)) return true;
+    return false;
+}
+
+std::string platform_of(const BinaryReport& b) {
+    switch (b.format) {
+        case BinaryFormat::PE32:
+        case BinaryFormat::PE32Plus: return "windows";
+        case BinaryFormat::ELF32:
+        case BinaryFormat::ELF64: return "linux";
+        default: return {};
+    }
+}
+
+bool binary_has_mod_entry(const BinaryReport& b, const std::vector<uint8_t>& bytes) {
+    if (b.format == BinaryFormat::PE32 || b.format == BinaryFormat::PE32Plus ||
+        b.format == BinaryFormat::ELF64 || b.format == BinaryFormat::ELF32) {
+        for (const auto& e : b.exports) {
+            if (e == "nxmod_init" || e == "nxmod_early" || e == "nxp_get_plugin") return true;
+        }
+        return false;
+    }
+    return has_mod_entry(bytes);
+}
+
 bool starts_with(const std::string& text, const std::string& prefix) {
     return text.size() >= prefix.size() && text.compare(0, prefix.size(), prefix) == 0;
 }
@@ -494,28 +524,100 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             continue;
         }
 
-        if (starts_with(lrel, "exefs/")) {
-            const std::string inner = lrel.substr(6);
-            if (ext == "dll" || ext == "so") {
-                const std::string head = read_prefix(path, 4 * 1024 * 1024);
-                const std::vector<uint8_t> bytes(head.begin(), head.end());
-                Component& c = slot(package.components, ComponentKind::ExeFsCode);
-                if (has_mod_entry(bytes)) {
+        const bool in_exefs = starts_with(lrel, "exefs/");
+        const bool in_lib = starts_with(lrel, "lib/");
+        const bool at_root = lrel.find('/') == std::string::npos;
+        if ((in_exefs || in_lib || at_root) && (ext == "dll" || ext == "so")) {
+            const std::string head = read_prefix(path, 64u << 20);
+            const std::vector<uint8_t> bytes(head.begin(), head.end());
+            BinaryReport info = inspect_binary(bytes, rel);
+            info.file = rel;
+            package.binaries.push_back(info);
+
+            Component c;
+            c.kind = ComponentKind::ExeFsCode;
+            c.bytes += size;
+            keep(c, rel, options.max_files_per_component);
+            const std::string bplatform = platform_of(info);
+            const bool have_host = !options.host_platform.empty();
+            const bool platform_ok = !have_host || (bplatform == lower(options.host_platform));
+            const bool arch_ok = options.host_arch.empty() || info.arch == BinaryArch::Unknown ||
+                                 to_string(info.arch) == lower(options.host_arch);
+            const bool selected = platform_ok && arch_ok;
+            const bool mod_entry = binary_has_mod_entry(info, bytes);
+            c.platform = bplatform;
+            c.arch = info.arch == BinaryArch::Unknown ? std::string() : to_string(info.arch);
+            c.binary_format = info.format == BinaryFormat::Unknown ? std::string() : to_string(info.format);
+            c.portability = to_string(info.portability);
+            c.portability_reason = info.portability_reason;
+            c.selected = selected;
+
+            if (!selected) {
+                c.status = Status::Direct;
+                c.needs_runtime = false;
+                c.detail = "a " + (bplatform.empty() ? std::string("native") : bplatform) + " artifact not selected for this host";
+                c.reason = "kept for other platforms; " + lower(options.host_platform) +
+                           (options.host_arch.empty() ? "" : "/" + lower(options.host_arch)) + " selects another artifact";
+                package.notes.push_back("other-platform artifact kept: " + rel);
+            } else if (have_host && bplatform == "windows" && lower(options.host_platform) != "windows") {
+                c.selected = false;
+                c.needs_runtime = false;
+                c.detail = "a Windows DLL (not loadable on " + lower(options.host_platform) + ")";
+                if (info.portability == Portability::BlockedWindowsSpecific ||
+                    info.portability == Portability::FundamentallyIncompatible) {
+                    c.status = Status::Unsupported;
+                    c.reason = info.portability_reason.empty() ? "the Windows DLL cannot run on this host" : info.portability_reason;
+                } else {
+                    c.status = Status::NativePortRequired;
+                    c.reason = "Windows DLLs cannot be loaded by the native " + lower(options.host_platform) +
+                               " runtime; " + info.portability_reason;
+                }
+                package.unsupported.push_back(rel + ": " + c.reason);
+                if (info.portability == Portability::ShimCompatible || info.portability == Portability::SourceRecompile ||
+                    info.portability == Portability::PeExecutionCandidate) {
+                    package.conversions.push_back("recompile the mod source against Trinity's mod compatibility layer");
+                }
+            } else if (mod_entry) {
+                if (info.portability == Portability::BlockedWindowsSpecific ||
+                    info.portability == Portability::FundamentallyIncompatible) {
+                    c.status = Status::Unsupported;
+                    c.needs_runtime = false;
+                    c.reason = info.portability_reason;
+                    package.unsupported.push_back(rel + ": " + info.portability_reason);
+                } else if (info.portability == Portability::InsufficientlyUnderstood && info.format != BinaryFormat::Unknown) {
+                    c.status = Status::Unsupported;
+                    c.needs_runtime = false;
+                    c.reason = info.portability_reason.empty() ? "the module could not be inspected" : info.portability_reason;
+                    package.unsupported.push_back(rel + ": " + c.reason);
+                } else {
                     c.status = Status::RuntimeIntegration;
                     c.needs_runtime = true;
-                    c.detail = "a native module the runtime loads";
-                    c.reason = "the module exports a mod entry point; the runtime loads it at start";
-                    keep(c, rel, options.max_files_per_component);
-                } else {
-                    c.status = Status::Unsupported;
-                    c.detail = "a DLL with no mod entry point";
-                    c.reason = base_of(rel) + " exports none of nxp_get_plugin, nxmod_init or nxmod_early";
-                    package.unsupported.push_back(rel + ": the DLL exports no mod entry point");
+                    c.detail = info.format == BinaryFormat::ELF64 || info.format == BinaryFormat::ELF32
+                                   ? "a native ELF module the runtime loads"
+                                   : "a native module the runtime loads";
+                    c.reason = info.portability_reason.empty()
+                                   ? "the module exports a mod entry point; the runtime loads it at start"
+                                   : info.portability_reason;
+                    if (selected && !have_host) c.selected = true;
+                    if (selected) package.selected_artifact = rel;
+                    for (const auto& a : info.actions) {
+                        if (std::find(package.conversions.begin(), package.conversions.end(), a) == package.conversions.end())
+                            package.conversions.push_back(a);
+                    }
                 }
-                c.bytes += size;
-                saw_switch = true;
-                continue;
+            } else {
+                c.status = Status::Unsupported;
+                c.detail = info.format == BinaryFormat::ELF64 || info.format == BinaryFormat::ELF32
+                               ? "an ELF module with no mod entry point"
+                               : "a DLL with no mod entry point";
+                c.reason = base_of(rel) + " exports none of nxp_get_plugin, nxmod_init or nxmod_early";
+                package.unsupported.push_back(rel + ": the module exports no mod entry point");
             }
+            package.components.push_back(c);
+            if (in_exefs || in_lib) saw_switch = true;
+            continue;
+        }
+        if (starts_with(lrel, "exefs/")) {
             if (ext == "sites") {
                 Component& c = slot(package.components, ComponentKind::HookSites);
                 c.status = Status::BuildIntegration;
@@ -683,8 +785,25 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
                 json_string(body, "linux", entry_linux);
             }
         }
-        const bool entry_present = (!entry_windows.empty() && fs::exists(fs::u8path(root) / "exefs" / entry_windows, ec)) ||
-                                   (!entry_linux.empty() && fs::exists(fs::u8path(root) / "exefs" / entry_linux, ec));
+        const bool have_win = !entry_windows.empty() && exists_in_package(root, entry_windows);
+        const bool have_lin = !entry_linux.empty() && exists_in_package(root, entry_linux);
+        const bool entry_present = have_win || have_lin;
+        const std::string wanted = lower(options.host_platform);
+        std::string chosen;
+        bool platform_entry_ok = true;
+        if (wanted == "linux") {
+            platform_entry_ok = have_lin;
+            if (have_lin) chosen = entry_linux;
+        } else if (wanted == "windows") {
+            platform_entry_ok = have_win;
+            if (have_win) chosen = entry_windows;
+        } else {
+            if (have_lin) chosen = entry_linux;
+            else if (have_win) chosen = entry_windows;
+        }
+        if (chosen.empty() && entry_present) chosen = have_lin ? entry_linux : entry_windows;
+        c.platform = chosen == entry_linux && have_lin ? "linux" : (have_win ? "windows" : "");
+        c.portability = c.platform == "linux" ? "native-linux" : "source-recompile";
         const bool host_ok = options.host_id.empty() || hosts.empty() ||
                              std::find(hosts.begin(), hosts.end(), options.host_id) != hosts.end();
         const bool abi_ok = !has_abi || (abi_min <= static_cast<int>(kApiVersion) && static_cast<int>(kApiVersion) <= abi_max);
@@ -693,6 +812,13 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             c.detail = "a plugin manifest with no module beside it";
             c.reason = "plugin.json names an entry file that the package does not contain";
             package.unsupported.push_back("plugin.json names an entry file the package does not contain");
+        } else if (!platform_entry_ok) {
+            c.status = Status::Unsupported;
+            c.detail = "a plugin manifest with no " + wanted + " module entry";
+            c.reason = "plugin.json provides no " + wanted + " artifact (windows=" +
+                       (entry_windows.empty() ? "none" : entry_windows) + ", linux=" +
+                       (entry_linux.empty() ? "none" : entry_linux) + ")";
+            package.unsupported.push_back(c.reason);
         } else if (!abi_ok) {
             c.status = Status::Unsupported;
             c.detail = "a plugin for another NXP ABI";
@@ -709,8 +835,52 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             c.needs_runtime = true;
             c.detail = "a Trinity/NXP plugin package";
             c.reason = "the runtime loads the module and validates its descriptor";
+            if (!chosen.empty()) {
+                c.selected = true;
+                package.selected_artifact = chosen;
+            }
         }
         package.platform = Platform::Native;
+    }
+
+    // ---- host artifact selection when nothing matched ----
+    // A package with another platform's binary (or the wrong architecture) is not installable on this host. Multi-platform
+    // packages already have a selected artifact and keep the other binaries as harmless extras.
+    if (!options.host_platform.empty() && package.selected_artifact.empty()) {
+        const std::string host_plat = lower(options.host_platform);
+        const std::string host_arch = lower(options.host_arch);
+        bool any_code = false;
+        for (const auto& c : package.components) {
+            if (c.kind == ComponentKind::ExeFsCode && !c.binary_format.empty()) any_code = true;
+        }
+        if (any_code) {
+            for (auto& c : package.components) {
+                if (c.kind != ComponentKind::ExeFsCode || c.binary_format.empty() || c.selected) continue;
+                const std::string rel = c.files.empty() ? std::string("the module") : c.files.front();
+                const bool wrong_platform = c.platform != host_plat;
+                if (wrong_platform && c.platform == "windows" && host_plat != "windows") {
+                    const bool blocked = c.portability == "blocked-windows-specific" ||
+                                         c.portability == "fundamentally-incompatible";
+                    c.status = blocked ? Status::Unsupported : Status::NativePortRequired;
+                    c.needs_runtime = false;
+                    c.reason = blocked
+                                    ? (c.portability_reason.empty() ? "the Windows DLL cannot run on this host" : c.portability_reason)
+                                    : "Windows DLLs cannot be loaded by the native " + host_plat + " runtime; " +
+                                          c.portability_reason;
+                    if (!blocked) {
+                        package.conversions.push_back("recompile the mod source against Trinity's mod compatibility layer");
+                    }
+                } else {
+                    c.status = Status::NativePortRequired;
+                    c.needs_runtime = false;
+                    c.reason = "no " + host_plat + (host_arch.empty() ? "" : "/" + host_arch) + " artifact; " + rel + " is " +
+                               (c.platform.empty() ? std::string("unknown platform") : c.platform) +
+                               (c.arch.empty() ? "" : "/" + c.arch);
+                }
+                package.unsupported.push_back(rel + ": " + c.reason);
+                package.notes.push_back("no matching host artifact: " + rel);
+            }
+        }
     }
 
     // ---- the package's own class ----
@@ -785,8 +955,14 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
     if (saw_emulator) {
         package.platform = Platform::Emulator;
     } else if (package.platform != Platform::Native) {
-        package.platform = saw_switch ? Platform::Switch : Platform::Unknown;
+        bool native_code = false;
+        for (const auto& b : package.binaries) {
+            if (b.format == BinaryFormat::ELF64 || b.format == BinaryFormat::ELF32) native_code = true;
+        }
+        package.platform = native_code ? Platform::Native : (saw_switch ? Platform::Switch : Platform::Unknown);
     }
+    if (!options.host_platform.empty()) package.host_platform = lower(options.host_platform);
+    if (!options.host_arch.empty()) package.host_arch = lower(options.host_arch);
 
     // ---- summary ----
     std::ostringstream summary;
@@ -796,6 +972,10 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
         if (c.kind == ComponentKind::Metadata) continue;
         if (!installable(c.status)) {
             ++unusable;
+            continue;
+        }
+        // A binary kept for another platform is not installed on this host; do not count it as a second component.
+        if (c.kind == ComponentKind::ExeFsCode && !c.selected && !c.platform.empty() && !options.host_platform.empty()) {
             continue;
         }
         if (!first) summary << " + ";
@@ -851,6 +1031,9 @@ std::string to_json(const Package& p) {
     out << "  \"version\": \"" << json_escape(p.version) << "\",\n";
     out << "  \"target_game\": \"" << json_escape(p.target_game) << "\",\n";
     out << "  \"target_build\": \"" << json_escape(p.target_build) << "\",\n";
+    out << "  \"host_platform\": \"" << json_escape(p.host_platform) << "\",\n";
+    out << "  \"host_arch\": \"" << json_escape(p.host_arch) << "\",\n";
+    out << "  \"selected_artifact\": \"" << json_escape(p.selected_artifact) << "\",\n";
     out << "  \"status\": \"" << to_string(p.status) << "\",\n";
     out << "  \"installable\": " << (p.installable ? "true" : "false") << ",\n";
     out << "  \"summary\": \"" << json_escape(p.summary) << "\",\n";
@@ -884,7 +1067,53 @@ std::string to_json(const Package& p) {
             if (f) out << ", ";
             out << "\"" << json_escape(c.files[f]) << "\"";
         }
-        out << "]}";
+        out << "], \"platform\": \"" << json_escape(c.platform)
+            << "\", \"arch\": \"" << json_escape(c.arch)
+            << "\", \"binary_format\": \"" << json_escape(c.binary_format)
+            << "\", \"portability\": \"" << json_escape(c.portability)
+            << "\", \"portability_reason\": \"" << json_escape(c.portability_reason)
+            << "\", \"selected\": " << (c.selected ? "true" : "false") << "}";
+    }
+    out << "\n  ],\n";
+    out << "  \"binaries\": [";
+    for (size_t i = 0; i < p.binaries.size(); ++i) {
+        const BinaryReport& b = p.binaries[i];
+        out << (i ? ",\n" : "\n");
+        auto arr = [&out](const char* key, const std::vector<std::string>& values) {
+            out << "\"" << key << "\": [";
+            for (size_t k = 0; k < values.size(); ++k) {
+                if (k) out << ", ";
+                out << "\"" << json_escape(values[k]) << "\"";
+            }
+            out << "]";
+        };
+        out << "    {\"file\": \"" << json_escape(b.file) << "\""
+            << ", \"format\": \"" << to_string(b.format) << "\""
+            << ", \"arch\": \"" << to_string(b.arch) << "\""
+            << ", \"machine\": " << b.machine
+            << ", \"entry\": " << b.entry
+            << ", \"image_size\": " << b.image_size
+            << ", \"is_dll\": " << (b.is_dll ? "true" : "false")
+            << ", \"is_shared_object\": " << (b.is_shared_object ? "true" : "false")
+            << ", \"has_relocations\": " << (b.has_relocations ? "true" : "false")
+            << ", \"has_tls\": " << (b.has_tls ? "true" : "false")
+            << ", \"has_exceptions\": " << (b.has_exceptions ? "true" : "false")
+            << ", \"has_clr\": " << (b.has_clr ? "true" : "false")
+            << ", \"has_delay_imports\": " << (b.has_delay_imports ? "true" : "false")
+            << ", \"subsystem\": \"" << json_escape(b.subsystem) << "\""
+            << ", \"compiler\": \"" << json_escape(b.compiler) << "\""
+            << ", \"soname\": \"" << json_escape(b.soname) << "\""
+            << ", \"interpreter\": \"" << json_escape(b.interpreter) << "\""
+            << ", \"portability\": \"" << to_string(b.portability) << "\""
+            << ", \"portability_reason\": \"" << json_escape(b.portability_reason) << "\", ";
+        arr("sections", b.sections); out << ", ";
+        arr("exports", b.exports); out << ", ";
+        arr("imports", b.imports); out << ", ";
+        arr("dependencies", b.dependencies); out << ", ";
+        arr("delay_imports", b.delay_imports); out << ", ";
+        arr("actions", b.actions); out << ", ";
+        arr("unsupported", b.unsupported);
+        out << "}";
     }
     out << "\n  ]\n}\n";
     return out.str();

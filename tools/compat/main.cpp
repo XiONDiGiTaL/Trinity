@@ -3,9 +3,11 @@
 // rules stay in Trinity and the host only shows the answer.
 //
 //   trinity-compat analyze PATH [--json] [--host-build ID] [--host-game ID] [--host-id ID]
+//                              [--host-platform linux|windows|macos] [--host-arch x64|arm64|x86]
 //                              [--source folder|archive|gamebanana]
+//   trinity-compat inspect FILE [--json]
 //
-// Exit codes: 0 the package can be installed, 2 it cannot, 1 usage or I/O error.
+// Exit codes: 0 the package can be installed (or the binary was understood), 2 it cannot, 1 usage or I/O error.
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -20,7 +22,9 @@ namespace {
 void usage() {
     std::fprintf(stderr,
                  "usage: trinity-compat analyze PATH [--json] [--host-build ID] [--host-game ID] [--host-id ID]\n"
-                 "         [--source folder|archive|gamebanana]\n");
+                 "         [--host-platform linux|windows|macos] [--host-arch x64|arm64|x86]\n"
+                 "         [--source folder|archive|gamebanana]\n"
+                 "       trinity-compat inspect FILE [--json]\n");
 }
 
 const char* status_word(compat::Status status) {
@@ -38,13 +42,45 @@ const char* status_word(compat::Status status) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3 || std::strcmp(argv[1], "analyze") != 0) {
+    if (argc < 3) {
+        usage();
+        return 1;
+    }
+    if (std::strcmp(argv[1], "inspect") == 0) {
+        bool json = false;
+        for (int i = 3; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--json") == 0) json = true;
+            else { usage(); return 1; }
+        }
+        const compat::BinaryReport report = compat::inspect_file(argv[2]);
+        if (json) {
+            compat::Package package;
+            package.name = argv[2];
+            package.platform = compat::Platform::Native;
+            package.binaries.push_back(report);
+            std::cout << compat::to_json(package);
+        } else {
+            std::printf("%s\n", report.file.c_str());
+            std::printf("  format: %s, arch: %s, portability: %s\n", compat::to_string(report.format),
+                        compat::to_string(report.arch), compat::to_string(report.portability));
+            std::printf("  reason: %s\n", report.portability_reason.c_str());
+            if (!report.compiler.empty()) std::printf("  compiler: %s\n", report.compiler.c_str());
+            for (const auto& d : report.dependencies) std::printf("  dependency: %s\n", d.c_str());
+            for (const auto& e : report.exports) std::printf("  export: %s\n", e.c_str());
+            for (const auto& i : report.imports) std::printf("  import: %s\n", i.c_str());
+            for (const auto& u : report.unsupported) std::printf("  ! %s\n", u.c_str());
+        }
+        return report.portability == compat::Portability::InsufficientlyUnderstood ? 2 : 0;
+    }
+    if (std::strcmp(argv[1], "analyze") != 0) {
         usage();
         return 1;
     }
 
     const std::string path = argv[2];
     compat::AnalyzeOptions options;
+    bool host_platform_set = false;
+    bool host_arch_set = false;
     bool json = false;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -70,6 +106,18 @@ int main(int argc, char** argv) {
                 usage();
                 return 1;
             }
+        } else if (arg == "--host-platform") {
+            if (!value(options.host_platform)) {
+                usage();
+                return 1;
+            }
+            host_platform_set = true;
+        } else if (arg == "--host-arch") {
+            if (!value(options.host_arch)) {
+                usage();
+                return 1;
+            }
+            host_arch_set = true;
         } else if (arg == "--source") {
             std::string source;
             if (!value(source)) {
@@ -92,6 +140,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    // With no explicit flags, select artifacts for the host this tool was built for. A launcher can still ask about
+    // another platform with --host-platform/--host-arch.
+    if (!host_platform_set) options.host_platform = compat::host_platform();
+    if (!host_arch_set) options.host_arch = compat::host_arch();
     compat::Package package = compat::analyze(path, options);
     package.source = options.source;
 
@@ -105,6 +157,11 @@ int main(int argc, char** argv) {
         }
         for (const auto& line : package.unsupported) std::printf("  ! %s\n", line.c_str());
         for (const auto& line : package.notes) std::printf("  . %s\n", line.c_str());
+        for (const auto& b : package.binaries) {
+            std::printf("  binary %s: %s %s (%s) -> %s\n", b.file.c_str(), compat::to_string(b.format),
+                        compat::to_string(b.arch), compat::to_string(b.portability),
+                        b.portability_reason.c_str());
+        }
     }
     return package.installable ? 0 : 2;
 }

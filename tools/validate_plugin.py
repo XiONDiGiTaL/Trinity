@@ -16,7 +16,7 @@ SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]
 PLUGIN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 CAPABILITY = re.compile(r"^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9.-]*$")
 KNOWN_HOSTS = {"emblemweave", "fefw-recomp", "obelisk-chamber"}
-PLATFORMS = {"windows", "linux", "macos"}
+PLATFORMS = {"windows", "linux", "macos", "windows-x64", "linux-x64", "linux-arm64"}
 
 
 def safe_relative(path: str) -> bool:
@@ -74,9 +74,11 @@ def validate(data: object, manifest_dir: Path | None = None) -> list[str]:
                 errors.append(f"unknown entry platform: {platform}")
             if not safe_relative(path):
                 errors.append(f"entry.{platform} must be a safe relative path")
-            elif manifest_dir and not (manifest_dir / path).is_file():
+            elif manifest_dir and not any(
+                (manifest_dir / base / path).is_file() for base in (Path("."), Path("exefs"), Path("lib"))
+            ):
                 errors.append(f"entry.{platform} does not exist: {path}")
-        if "windows" not in entry and "linux" not in entry:
+        if not any(platform.split("-", 1)[0] in ("windows", "linux") for platform in entry):
             errors.append("entry must provide windows or linux")
 
     capabilities = data.get("capabilities")
@@ -94,6 +96,39 @@ def validate(data: object, manifest_dir: Path | None = None) -> list[str]:
         for dependency in dependencies:
             if not isinstance(dependency, str) or not dependency:
                 errors.append("every dependency must be a non-empty id")
+
+    # Optional cross-platform metadata. Older manifests without these stay valid.
+    requires = data.get("requires", [])
+    if not isinstance(requires, list):
+        errors.append("requires must be an array of host capability names")
+    else:
+        for requirement in requires:
+            if not isinstance(requirement, str) or not CAPABILITY.match(requirement):
+                errors.append(f"invalid required capability: {requirement}")
+
+    game_builds = data.get("game_builds", [])
+    if not isinstance(game_builds, list):
+        errors.append("game_builds must be an array of build ids")
+    else:
+        for build in game_builds:
+            if not isinstance(build, str) or not re.match(r"^[0-9A-Fa-f]{16,64}$", build):
+                errors.append(f"invalid game build id: {build}")
+
+    hook_sites = data.get("hook_sites", [])
+    if not isinstance(hook_sites, list):
+        errors.append("hook_sites must be an array")
+    else:
+        for site in hook_sites:
+            if isinstance(site, str):
+                if not site.strip():
+                    errors.append("hook site names must be non-empty")
+            elif isinstance(site, dict):
+                if not isinstance(site.get("name"), str) or not site.get("name", "").strip():
+                    errors.append("hook site objects must carry a non-empty name")
+                if "build" in site and (not isinstance(site["build"], str) or not site["build"]):
+                    errors.append("hook site build must be a non-empty string")
+            else:
+                errors.append("every hook site must be a name or an object")
 
     return errors
 

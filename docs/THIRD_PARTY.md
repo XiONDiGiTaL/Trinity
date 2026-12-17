@@ -39,3 +39,25 @@ The launcher surface uses general layout ideas from the FCC Desktop model librar
 ## Dependencies
 
 The C++ build uses CMake, Ninja and the compiler toolchain already present in the development environment. It does not vendor a JSON library, an ImGui copy or a host SDK. The Python validator and tests use only the standard library. The launcher UI uses no runtime dependency beyond the host's existing Vite bundle.
+
+
+## Linux source ports (`ports/`)
+
+Eight upstream Fire Emblem: Fortune's Weave code mods are included as Linux source ports. Each directory keeps the
+upstream source and license notice; see [`ports/README.md`](../ports/README.md) and
+[`docs/LINUX-CODE-MODS.md`](LINUX-CODE-MODS.md) for credits, status and limitations.
+
+| Directory | Upstream | License |
+| --- | --- | --- |
+| `ports/one-tend/` | One Tend Max Mount Affinity | GPL-3.0-or-later (`LICENSE.txt`) |
+| `ports/inventory-9999/` | Inventory 9,999 by ebati900 (`ebo900`) | GPL-3.0-or-later (`LICENSE`) |
+| `ports/auto-travel/` | Just Take Me There! by ebati900 (`ebo900`) | GPL-3.0-or-later (`LICENSE`) |
+| `ports/no-more-clicking/` | Please, No More Clicking! by ebati900 (`ebo900`) | GPL-3.0-or-later (`LICENSE`) |
+| `ports/carry-weight/` | Carry Weight by ebati900 (`ebo900`) | GPL-3.0-or-later (`LICENSE`) |
+| `ports/quicksave/` | Quick Save by Mikel | GPL-3.0-or-later (`LICENSE`) |
+| `ports/turn-control/` | Turn Control (menu edition) | GPL-3.0-or-later (`LICENSE`) |
+| `ports/level-up-reroll/` | Level-Up Reroll (TSChampion; EmblemWeave port by javado; RuntimePatcher by Ronnoc / kybconnor) | MIT (`LICENSE.txt`) |
+
+The POSIX Win32 shim, portable-mod SDK and binary inspector added for this work carry `GPL-3.0-or-later` SPDX
+headers consistent with the repository's GPL-compatible runtime headers. They link only the C++ standard library,
+pthreads and `libdl`; no Wine, Proton, .NET or third-party runtime is vendored or required.

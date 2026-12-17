@@ -212,12 +212,18 @@ returning zeros, so a plugin can tell "no pad" from "unsupported".
 **Host status.** EmblemWeave's runtime serves `nxp.input` (NxModApi v6, `nxmod::interfaces()`):
 its hold closes `Overlay::blocks_game()`, which is the one gate the play layer already
 asks before it hands pad, keyboard or mouse button input to the game, and play mode
-calls `release_all` when it stops, so a hold cannot outlive the game session. The
-compatibility adapter forwards the name to a v6 native host that implements it and
-keeps it absent below v6 or when the host has none: the adapter itself has no input
-routing to gate, and a hold that returned 1 without stopping game input would be a
-false claim. The service in `hosts/input/` is the tested rule set a host adopts when
-it wires the interface into its own gate.
+calls `release_all` when it stops, so a hold cannot outlive the game session. Play mode
+publishes a per-frame snapshot through `nxrt/services_api.h`: key events update
+`key_down`, each pad poll publishes the merged connected pad's button bits and six
+SDL-order axes, and focus loss clears the snapshot. `pad` returns 0 while no pad is
+connected (the function is still served), and `key_down` returns 0 with no snapshot;
+`mouse_delta` remains null. The compatibility adapter forwards the name to a v6 native
+host that implements it and keeps it absent below v6 or when the host has none: the
+adapter itself has no input routing to gate, and a hold that returned 1 without stopping
+game input would be a false claim. The service in `hosts/input/` is the tested rule set a
+host adopts when it wires the interface into its own gate. The play-layer snapshot is
+exercised by `nxrt_tests nxmod_nxp`; live gameplay with an input-reading port is not yet
+verified.
 
 One limit worth knowing: the gate stops pad, keyboard and mouse **button** input, and
 opens an in-flight hold by releasing the relative mouse capture, which stops new aim

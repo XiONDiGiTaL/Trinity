@@ -59,6 +59,37 @@ class ManifestTests(unittest.TestCase):
         manifest["capabilities"] = ["ui"]
         self.assertTrue(validate(manifest))
 
+    def test_accepts_multi_platform_entries_and_metadata(self):
+        manifest = base_manifest()
+        manifest["entry"] = {"windows": "Trinity.dll", "linux": "libTrinity.so", "linux-arm64": "lib/TrinityArm.so"}
+        manifest["requires"] = ["nxp.ui"]
+        manifest["game_builds"] = ["DB93B0125F4850601D61C3EDDE012F8EB2ECFE77"]
+        manifest["hook_sites"] = ["0x22abb98", {"name": "tend", "build": "DB93B0125F4850601D61C3EDDE012F8EB2ECFE77"}]
+        self.assertEqual(validate(manifest), [])
+
+    def test_checks_entry_under_lib_and_exefs(self):
+        manifest = base_manifest()
+        manifest["entry"] = {"windows": "Mod.dll", "linux": "Mod.so"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "exefs").mkdir()
+            (root / "lib").mkdir()
+            (root / "exefs" / "Mod.dll").write_bytes(b"MZ")
+            (root / "lib" / "Mod.so").write_bytes(b"\x7fELF")
+            self.assertEqual(validate(manifest, root), [])
+
+    def test_rejects_bad_platform_qualifier_and_metadata(self):
+        manifest = base_manifest()
+        manifest["entry"]["windows-mips"] = "Mod.dll"
+        manifest["requires"] = ["not a capability"]
+        manifest["game_builds"] = ["short"]
+        manifest["hook_sites"] = [{"build": "abc"}]
+        errors = validate(manifest)
+        self.assertTrue(any("unknown entry platform" in error for error in errors))
+        self.assertTrue(any("required capability" in error for error in errors))
+        self.assertTrue(any("game build id" in error for error in errors))
+        self.assertTrue(any("non-empty name" in error for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

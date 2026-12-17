@@ -17,6 +17,10 @@ namespace {
 const char* compat_analyze(const TrinityCompatRequest* request, const char* folder) {
     if (!folder || !*folder) return nullptr;
     AnalyzeOptions options;
+    // Version 1 requests do not carry a host platform: default to the module's own host, so a runtime on Linux selects the
+    // Linux artifact in a multi-platform package and a Windows runtime selects the DLL.
+    options.host_platform = host_platform();
+    options.host_arch = host_arch();
     // Members are appended: read one only when the caller's size covers it.
     if (request && request->size >= TRINITY_COMPAT_REQUEST_V1_SIZE) {
         if (request->host_build) options.host_build = request->host_build;

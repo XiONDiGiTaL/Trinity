@@ -49,7 +49,7 @@ def add_tar_tree(tar: tarfile.TarFile, src: Path, arc_root: str = "") -> None:
             info.uid = info.gid = 0
             info.uname = info.gname = "root"
             info.mtime = int(os.environ.get("SOURCE_DATE_EPOCH", info.mtime))
-            if item.suffix == ".so":
+            if item.suffix == ".so" or item.name == "trinity-compat":
                 info.mode = 0o755
             with item.open("rb") as f:
                 tar.addfile(info, f)
@@ -79,7 +79,7 @@ def stage_common(version: str, plugin_dir: Path) -> None:
     docs = plugin_dir / "docs"
     docs.mkdir(exist_ok=True)
     for name in ("INSTALL.md", "COMPATIBILITY.md", "NXP.md", "REGISTRY.md",
-                 "PREFIXES.md"):
+                 "PREFIXES.md", "COMPAT.md", "LINUX-CODE-MODS.md"):
         src = ROOT / "docs" / name
         if src.is_file():
             shutil.copy2(src, docs / name)
@@ -95,7 +95,8 @@ def stage_common(version: str, plugin_dir: Path) -> None:
     # Windows or Linux plugin can compile against the same installed contract.
     for relative in ("include/nxp/nxp.h", "include/trinity/registry.h",
                      "include/trinity/registry_client.h", "include/trinity/compat.h",
-                     "include/trinity/compat_interface.h", "src/registry_client.cpp"):
+                     "include/trinity/compat_interface.h", "include/trinity/portable_mod.h",
+                     "src/registry_client.cpp"):
         src = ROOT / relative
         if src.is_file():
             dst = plugin_dir / relative
@@ -129,17 +130,30 @@ def build_windows(version: str, dll: Path, out: Path) -> Path:
     return archive
 
 
-def build_linux(version: str, so: Path, out: Path) -> Path:
+def build_linux(version: str, so: Path, out: Path, compat: Path | None = None) -> Path:
     data = so.read_bytes()
     if data[:4] != b"\x7fELF":
         raise SystemExit(f"{so} is not an ELF shared object")
     publish_service(so, data)
+    if compat is not None and compat.read_bytes()[:4] != b"\x7fELF":
+        raise SystemExit(f"{compat} is not an ELF executable")
     archive = out / f"Trinity-v{version}-linux-x64.tar.gz"
     with tempfile.TemporaryDirectory(prefix="trinity-linux-") as tmp:
         root = Path(tmp) / "TrinityCore"
         stage_common(version, root)
         (root / "lib").mkdir(exist_ok=True)
         shutil.copy2(so, root / "lib" / "libTrinity.so")
+        if compat is not None:
+            tools = root / "tools"
+            tools.mkdir(exist_ok=True)
+            shutil.copy2(compat, tools / "trinity-compat")
+        # Linux port authors need the POSIX shim headers; Windows builds keep the SDK headers.
+        for relative in ("include/trinity/win32_compat/windows.h", "include/trinity/win32_compat/bcrypt.h"):
+            src = ROOT / relative
+            if src.is_file():
+                dst = root / relative
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
         with tarfile.open(archive, "w:gz") as tar:
             add_tar_tree(tar, root, "TrinityCore/")
     return archive
@@ -150,6 +164,7 @@ def main() -> None:
     ap.add_argument("--version", required=True)
     ap.add_argument("--windows", required=True, type=Path)
     ap.add_argument("--linux", type=Path, default=None, help="optional; its archive is skipped when absent")
+    ap.add_argument("--compat", type=Path, default=None, help="optional Linux trinity-compat tool for the Linux archive")
     ap.add_argument("--out", default="dist", type=Path)
     args = ap.parse_args()
 
@@ -164,12 +179,16 @@ def main() -> None:
         raise SystemExit("the Windows DLL is required")
     if args.linux is not None and not args.linux.is_file():
         raise SystemExit(f"{args.linux} is not there")
+    if args.compat is not None and args.linux is None:
+        raise SystemExit("--compat needs --linux")
+    if args.compat is not None and not args.compat.is_file():
+        raise SystemExit(f"{args.compat} is not there")
 
     args.out.mkdir(parents=True, exist_ok=True)
     win = build_windows(args.version, args.windows, args.out)
     archives = [win]
     if args.linux is not None:
-        archives.append(build_linux(args.version, args.linux, args.out))
+        archives.append(build_linux(args.version, args.linux, args.out, args.compat))
     sums = args.out / "SHA256SUMS"
     # Write LF explicitly: the checksum file is consumed by both Windows and
     # Linux, and CRLF makes `sha256sum -c` fail on native Linux.

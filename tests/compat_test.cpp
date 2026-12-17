@@ -278,6 +278,310 @@ void test_json() {
     check(json.find("\"api_version\": 1") != std::string::npos, "the JSON carries the API version");
 }
 
+// ---- synthetic binaries and host artifact selection ---------------------------------------------------------------
+
+void put16(std::string& b, size_t at, uint16_t v) {
+    b[at] = static_cast<char>(v & 0xff);
+    b[at + 1] = static_cast<char>((v >> 8) & 0xff);
+}
+void put32(std::string& b, size_t at, uint32_t v) {
+    for (int i = 0; i < 4; ++i) b[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+}
+void put64(std::string& b, size_t at, uint64_t v) {
+    for (int i = 0; i < 8; ++i) b[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+}
+
+/// A synthetic PE32/PE32+ DLL with one export and optionally one import. It is a table fixture, not a runnable image.
+std::string make_pe(bool plus, const std::string& export_name, const std::string& dll, const std::string& func,
+                    bool clr = false) {
+    std::string img(0x600, '\0');
+    img[0] = 'M';
+    img[1] = 'Z';
+    put32(img, 0x3c, 0x80);
+    std::memcpy(&img[0x80], "PE\0\0", 4);
+    put16(img, 0x84, plus ? 0x8664 : 0x14c);   // machine
+    put16(img, 0x86, 1);                        // sections
+    put16(img, 0x94, plus ? 0xf0 : 0xe0);       // optional header size
+    put16(img, 0x96, 0x2002);                   // executable image | DLL
+    const size_t opt = 0x98;
+    put16(img, opt, plus ? 0x20b : 0x10b);
+    put32(img, opt + 16, 0x1000);               // entry RVA
+    if (plus) put64(img, opt + 24, 0x180000000ull);
+    else put32(img, opt + 28, 0x10000000u);
+    put32(img, opt + 32, 0x1000);
+    put32(img, opt + 36, 0x200);
+    put32(img, opt + 56, 0x2000);               // SizeOfImage
+    put32(img, opt + 60, 0x200);                // SizeOfHeaders
+    put16(img, opt + 68, 3);                    // console subsystem
+    const size_t dirs = opt + (plus ? 112 : 96);
+    put32(img, opt + (plus ? 108 : 92), 16);    // NumberOfRvaAndSizes
+    const size_t sec = opt + (plus ? 0xf0 : 0xe0);
+    std::memcpy(&img[sec], ".rdata", 6);
+    put32(img, sec + 8, 0x400);
+    put32(img, sec + 12, 0x1000);               // VirtualAddress
+    put32(img, sec + 16, 0x400);
+    put32(img, sec + 20, 0x200);                // PointerToRawData
+    put32(img, sec + 36, 0x40000040);
+    auto rva_off = [](uint32_t rva) { return static_cast<size_t>(0x200 + (rva - 0x1000)); };
+    if (!export_name.empty()) {
+        put32(img, dirs, 0x1100);
+        put32(img, dirs + 4, 0x80);
+        const size_t exp = rva_off(0x1100);
+        put32(img, exp + 12, 0x11c0);           // Name RVA
+        put32(img, exp + 16, 1);                // Base
+        put32(img, exp + 20, 1);                // NumberOfFunctions
+        put32(img, exp + 24, 1);                // NumberOfNames
+        put32(img, exp + 28, 0x11d0);           // AddressOfFunctions
+        put32(img, exp + 32, 0x11e0);           // AddressOfNames
+        put32(img, exp + 36, 0x11e8);           // AddressOfNameOrdinals
+        put32(img, rva_off(0x11d0), 0x1000);
+        put32(img, rva_off(0x11e0), 0x11f0);
+        put16(img, rva_off(0x11e8), 0);
+        std::memcpy(&img[rva_off(0x11c0)], "Mod.dll", 8);
+        std::memcpy(&img[rva_off(0x11f0)], export_name.data(), export_name.size());
+    }
+    if (!dll.empty()) {
+        put32(img, dirs + 8, 0x1180);
+        put32(img, dirs + 12, 0x40);
+        const size_t desc = rva_off(0x1180);
+        put32(img, desc, 0x1240);               // OriginalFirstThunk
+        put32(img, desc + 12, 0x1220);          // Name
+        put32(img, desc + 16, 0x1250);          // FirstThunk
+        std::memcpy(&img[rva_off(0x1220)], dll.data(), dll.size());
+        put64(img, rva_off(0x1240), 0x1260);
+        put64(img, rva_off(0x1250), 0x1260);
+        put16(img, rva_off(0x1260), 0);
+        std::memcpy(&img[rva_off(0x1262)], func.data(), func.size());
+    }
+    if (clr) {
+        put32(img, dirs + 14 * 8, 0x1300);
+        put32(img, dirs + 14 * 8 + 4, 0x40);
+    }
+    return img;
+}
+
+/// A synthetic ELF64 x64 shared object with `.dynsym` exports and a `.comment` compiler string.
+std::string make_elf64() {
+    std::string img(0x420, '\0');
+    img[0] = 0x7f;
+    img[1] = 'E';
+    img[2] = 'L';
+    img[3] = 'F';
+    img[4] = 2;   // ELFCLASS64
+    img[5] = 1;   // little endian
+    img[6] = 1;
+    put16(img, 16, 3);    // ET_DYN
+    put16(img, 18, 62);   // EM_X86_64
+    put32(img, 20, 1);
+    put64(img, 40, 0x100);   // e_shoff
+    put16(img, 52, 64);
+    put16(img, 58, 64);      // e_shentsize
+    put16(img, 60, 5);       // e_shnum
+    put16(img, 62, 1);       // e_shstrndx = .shstrtab
+    const std::string shstr("\0.shstrtab\0.dynstr\0.dynsym\0.comment\0", 36);
+    const std::string dynstr("\0nxmod_init\0nxp_get_plugin\0", 27);
+    std::memcpy(&img[0x300], shstr.data(), shstr.size());
+    std::memcpy(&img[0x340], dynstr.data(), dynstr.size());
+    // Two defined global functions: nxmod_init at .dynstr+1, nxp_get_plugin at .dynstr+12.
+    put32(img, 0x380 + 24, 1);
+    img[0x380 + 24 + 4] = 0x12;   // STB_GLOBAL | STT_FUNC
+    put16(img, 0x380 + 24 + 6, 1);
+    put32(img, 0x380 + 48, 12);
+    img[0x380 + 48 + 4] = 0x12;
+    put16(img, 0x380 + 48 + 6, 1);
+    const std::string comment("GCC: (GNU) 14.2.0\0", 20);
+    std::memcpy(&img[0x3d0], comment.data(), comment.size());
+    auto sh = [&](int i) { return static_cast<size_t>(0x100 + i * 64); };
+    auto set_sh = [&](int i, uint32_t name, uint32_t type, uint64_t off, uint64_t sz, uint32_t link,
+                      uint64_t entsize) {
+        const size_t h = sh(i);
+        put32(img, h, name);
+        put32(img, h + 4, type);
+        put64(img, h + 24, off);
+        put64(img, h + 32, sz);
+        put32(img, h + 40, link);
+        put64(img, h + 48, 1);
+        put64(img, h + 56, entsize);
+    };
+    set_sh(1, 1, 3, 0x300, shstr.size(), 0, 0);       // .shstrtab
+    set_sh(2, 11, 3, 0x340, dynstr.size(), 0, 0);     // .dynstr
+    set_sh(3, 19, 11, 0x380, 72, 2, 24);              // .dynsym
+    set_sh(4, 27, 1, 0x3d0, comment.size(), 0, 0);    // .comment
+    return img;
+}
+
+const compat::Component* component_with(const compat::Package& p, const std::string& file) {
+    for (const auto& c : p.components) {
+        for (const auto& f : c.files) if (f == file) return &c;
+    }
+    return nullptr;
+}
+
+void test_binary_fixtures() {
+    const std::vector<uint8_t> pe32 = bytes_of(make_pe(false, "nxmod_init", "KERNEL32.dll", "GetTickCount64"));
+    const compat::BinaryReport r32 = compat::inspect_binary(pe32, "exefs/Mod32.dll");
+    check(r32.format == compat::BinaryFormat::PE32, "PE32 magic is recognized");
+    check(r32.arch == compat::BinaryArch::X86, "PE32 i386 machine is recognized");
+    check(r32.is_dll, "PE32 DLL characteristic is read");
+    check_eq(r32.subsystem, "windows-console", "PE32 subsystem is read");
+    check(r32.exports.size() == 1 && r32.exports[0] == "nxmod_init", "PE32 exports are enumerated");
+    check(r32.dependencies.size() == 1 && r32.dependencies[0] == "KERNEL32.dll", "PE32 imports enumerate DLLs");
+    check(r32.imports.size() == 1 && r32.imports[0] == "KERNEL32.dll!GetTickCount64", "PE32 imports enumerate functions");
+    check(r32.portability == compat::Portability::FundamentallyIncompatible, "a 32-bit PE DLL is not executable on the 64-bit runtime");
+    check(!r32.unsupported.empty(), "the PE32 refusal names the blocker");
+
+    const std::vector<uint8_t> pe64 = bytes_of(make_pe(true, "nxmod_init", "KERNEL32.dll", "GetTickCount64"));
+    const compat::BinaryReport r64 = compat::inspect_binary(pe64, "exefs/Mod64.dll");
+    check(r64.format == compat::BinaryFormat::PE32Plus, "PE32+ magic is recognized");
+    check(r64.arch == compat::BinaryArch::X64, "PE32+ x64 machine is recognized");
+    check(r64.exports.size() == 1 && r64.exports[0] == "nxmod_init", "PE32+ exports are enumerated");
+    check(r64.imports.size() == 1 && r64.imports[0] == "KERNEL32.dll!GetTickCount64", "PE32+ imports are enumerated");
+    check(r64.portability == compat::Portability::ShimCompatible, "a kernel32-only x64 mod is shim-compatible by source rebuild");
+
+    const compat::BinaryReport gui = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "MessageBoxA")), "exefs/Gui.dll");
+    check(gui.portability == compat::Portability::BlockedWindowsSpecific, "a USER32 MessageBoxA import is blocked");
+    check(gui.portability_reason.find("32.dll") != std::string::npos, "the blocked DLL is named");
+
+    const compat::BinaryReport keys = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "GetAsyncKeyState")), "exefs/Keys.dll");
+    check(keys.portability == compat::Portability::ShimCompatible, "the limited USER32 input subset is shim-compatible");
+
+    const compat::BinaryReport clr = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "KERNEL32.dll", "GetTickCount64", true)), "exefs/Managed.dll");
+    check(clr.has_clr, "the CLR directory is detected");
+    check(clr.portability == compat::Portability::BlockedWindowsSpecific, "managed .NET assemblies are blocked");
+    check(clr.portability_reason.find(".NET") != std::string::npos, "the .NET blocker is named");
+
+    const compat::BinaryReport no_entry = compat::inspect_binary(
+        bytes_of(make_pe(true, "", "KERNEL32.dll", "GetTickCount64")), "exefs/NoEntry.dll");
+    check(no_entry.portability == compat::Portability::BlockedWindowsSpecific, "a DLL with no mod entry is blocked");
+
+    const compat::BinaryReport truncated = compat::inspect_binary(bytes_of("MZ"), "exefs/Short.dll");
+    check(truncated.portability == compat::Portability::InsufficientlyUnderstood, "a short PE file is insufficiently understood");
+
+    const std::vector<uint8_t> elf = bytes_of(make_elf64());
+    const compat::BinaryReport er = compat::inspect_binary(elf, "exefs/Mod.so");
+    check(er.format == compat::BinaryFormat::ELF64, "ELF64 magic is recognized");
+    check(er.arch == compat::BinaryArch::X64, "ELF64 x64 machine is recognized");
+    check(er.is_shared_object, "ELF ET_DYN is a shared object");
+    check(er.portability == compat::Portability::NativeLinux, "an ELF64 shared object is native-linux");
+    check(er.exports.size() == 2 && er.exports[0] == "nxmod_init", "ELF dynamic symbol exports are enumerated");
+    check_eq(er.compiler, "GCC", "the ELF .comment compiler hint is read");
+    bool dynsym_section = false, comment_section = false, garbage = false;
+    for (const auto& sec : er.sections) {
+        if (sec == ".dynsym") dynsym_section = true;
+        if (sec == ".comment") comment_section = true;
+        if (sec.find("?") != std::string::npos) garbage = true;
+    }
+    check(dynsym_section && comment_section, "ELF section names come from .shstrtab");
+    check(!garbage, "ELF section names are not read from raw section bytes");
+
+    const fs::path file = scratch() / "probe.dll";
+    write_file(file, make_pe(true, "nxmod_init", "KERNEL32.dll", "GetTickCount64"));
+    const compat::BinaryReport from_file = compat::inspect_file(file.string());
+    check(from_file.format == compat::BinaryFormat::PE32Plus, "inspect_file reads a PE32+ file without executing it");
+    check(from_file.portability == compat::Portability::ShimCompatible, "inspect_file classifies the file");
+}
+
+void test_artifact_selection() {
+    const std::string pe = make_pe(true, "nxmod_init", "KERNEL32.dll", "GetTickCount64");
+    const std::string elf = make_elf64();
+
+    const fs::path dual = scratch() / "Dual";
+    write_file(dual / "exefs" / "Dual.dll", pe);
+    write_file(dual / "exefs" / "Dual.so", elf);
+    compat::AnalyzeOptions linux_x64;
+    linux_x64.host_platform = "linux";
+    linux_x64.host_arch = "x64";
+    const compat::Package dual_lin = compat::analyze(dual.string(), linux_x64);
+    check(dual_lin.installable, "a dual-platform package is installable on Linux");
+    check(dual_lin.status == compat::Status::RuntimeIntegration, "the Linux package needs the runtime");
+    check_eq(dual_lin.selected_artifact, "exefs/Dual.so", "Linux selects the ELF shared object");
+    const compat::Component* so = component_with(dual_lin, "exefs/Dual.so");
+    const compat::Component* dll = component_with(dual_lin, "exefs/Dual.dll");
+    check(so && so->selected && so->platform == "linux" && so->binary_format == "elf64" && so->portability == "native-linux",
+          "the selected Linux component carries format, platform and portability");
+    check(dll && !dll->selected && dll->platform == "windows", "the Windows artifact is kept but not selected on Linux");
+    check(dual_lin.binaries.size() == 2, "both binaries are reported in the package");
+
+    compat::AnalyzeOptions win_x64 = linux_x64;
+    win_x64.host_platform = "windows";
+    const compat::Package dual_win = compat::analyze(dual.string(), win_x64);
+    check(dual_win.installable, "the dual-platform package is installable on Windows");
+    check_eq(dual_win.selected_artifact, "exefs/Dual.dll", "Windows selects the DLL");
+
+    const fs::path dll_only = scratch() / "WindowsOnly";
+    write_file(dll_only / "exefs" / "Only.dll", pe);
+    const compat::Package only_lin = compat::analyze(dll_only.string(), linux_x64);
+    check(!only_lin.installable, "a DLL-only package is not installable on Linux");
+    check(only_lin.status == compat::Status::NativePortRequired, "a shim-compatible DLL needs a native Linux port");
+    check(only_lin.selected_artifact.empty(), "no artifact is selected for a DLL-only package on Linux");
+    bool named = false;
+    for (const auto& line : only_lin.unsupported) {
+        if (line.find("Windows DLLs cannot be loaded") != std::string::npos) named = true;
+    }
+    check(named, "the Linux refusal explains why the DLL cannot load");
+
+    const fs::path gui_only = scratch() / "GuiOnly";
+    write_file(gui_only / "exefs" / "Gui.dll", make_pe(true, "nxmod_init", "USER32.dll", "MessageBoxA"));
+    const compat::Package gui_lin = compat::analyze(gui_only.string(), linux_x64);
+    check(!gui_lin.installable && gui_lin.status == compat::Status::Unsupported, "a GUI-blocked DLL is unsupported on Linux");
+
+    const fs::path elf_only = scratch() / "ElfOnly";
+    write_file(elf_only / "exefs" / "Elf.so", elf);
+    compat::AnalyzeOptions linux_arm;
+    linux_arm.host_platform = "linux";
+    linux_arm.host_arch = "arm64";
+    const compat::Package arm = compat::analyze(elf_only.string(), linux_arm);
+    check(!arm.installable, "an x64 .so is not installable on Linux ARM64");
+    check(arm.status == compat::Status::NativePortRequired, "an architecture mismatch needs a port for that architecture");
+    bool arch_named = false;
+    for (const auto& line : arm.unsupported) {
+        if (line.find("linux/arm64") != std::string::npos) arch_named = true;
+    }
+    check(arch_named, "the architecture mismatch names the host architecture");
+
+    const compat::Package elf_lin = compat::analyze(elf_only.string(), linux_x64);
+    check(elf_lin.installable && elf_lin.selected_artifact == "exefs/Elf.so", "an ELF64 .so is selected on Linux x64");
+}
+
+void test_plugin_multiplatform_manifest() {
+    const fs::path root = scratch() / "PluginMulti";
+    write_file(root / "plugin.json",
+               "{\"schema\":1,\"id\":\"org.example.multi\",\"version\":\"1.0.0\",\"abi\":{\"min\":1,\"max\":1},"
+               "\"hosts\":[\"emblemweave\"],\"capabilities\":[\"nxp.ui\"],"
+               "\"entry\":{\"windows\":\"Mod.dll\",\"linux\":\"lib/Mod.so\"}}");
+    write_file(root / "exefs" / "Mod.dll", make_pe(true, "nxp_get_plugin", "KERNEL32.dll", "GetTickCount64"));
+    write_file(root / "lib" / "Mod.so", make_elf64());
+    compat::AnalyzeOptions options;
+    options.host_id = "emblemweave";
+    options.host_platform = "linux";
+    options.host_arch = "x64";
+    const compat::Package package = compat::analyze(root.string(), options);
+    check(package.installable, "a multi-platform plugin manifest is installable");
+    check(package.status == compat::Status::RuntimeIntegration, "the plugin needs the runtime");
+    check_eq(package.selected_artifact, "lib/Mod.so", "the manifest's Linux entry under lib/ is selected");
+    bool plugin_selected = false;
+    for (const auto& c : package.components) {
+        if (c.kind == compat::ComponentKind::NativePlugin && c.selected && c.platform == "linux") plugin_selected = true;
+    }
+    check(plugin_selected, "the plugin component records the selected Linux manifest entry");
+
+    const fs::path win_only = scratch() / "PluginWinOnly";
+    write_file(win_only / "plugin.json",
+               "{\"schema\":1,\"id\":\"org.example.win\",\"version\":\"1.0.0\",\"abi\":{\"min\":1,\"max\":1},"
+               "\"hosts\":[\"emblemweave\"],\"entry\":{\"windows\":\"Mod.dll\"}}");
+    write_file(win_only / "exefs" / "Mod.dll", make_pe(true, "nxp_get_plugin", "KERNEL32.dll", "GetTickCount64"));
+    const compat::Package refused = compat::analyze(win_only.string(), options);
+    check(!refused.installable, "a Windows-only plugin is refused on Linux");
+    bool no_linux_entry = false;
+    for (const auto& line : refused.unsupported) {
+        if (line.find("provides no linux artifact") != std::string::npos) no_linux_entry = true;
+    }
+    check(no_linux_entry, "the manifest refusal says no Linux artifact is present");
+}
+
 }  // namespace
 
 int main() {
@@ -293,6 +597,9 @@ int main() {
     test_unsafe_link();
     test_empty_and_missing();
     test_json();
+    test_binary_fixtures();
+    test_artifact_selection();
+    test_plugin_multiplatform_manifest();
     if (failures == 0) {
         std::printf("compat: all checks passed\n");
         return 0;

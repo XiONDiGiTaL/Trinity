@@ -199,11 +199,13 @@ Captures of the launcher surface are in [docs/evidence/](docs/evidence/).
 | Platform | Artifact | Architecture | Runtime dependencies | Level reached |
 | --- | --- | --- | --- | --- |
 | Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries; the x64 Microsoft C/C++ runtime (a bare system may need the VC++ Redistributable) | Built, loaded and initialized by EmblemWeave's installed runtime (API 6, 0.3.0) and by all three test hosts (0.2.0) |
-| Linux | `libTrinity.so` | ELF64 x86-64 | The standard `libstdc++`, `libgcc_s` and `libc` | Built; exports checked; loaded by the native `dlopen` harness |
+| Linux | `libTrinity.so` | ELF64 x86-64 | The standard `libstdc++`, `libgcc_s` and `libc` | Built; exports checked; loaded by the native `dlopen` harness; ELF `.so` mods load in the native EmblemWeave runtime |
 
-The two artifacts are different binary formats; renaming one does not produce the other. **No Linux game launcher or game
-runtime has been tested.** Steam Deck and Proton are untested. The Linux result is a native harness result, not a game
-launch.
+The two artifacts are different binary formats; renaming one does not produce the other. Windows DLLs are not executed
+by the native Linux runtime: Trinity inspects them with `trinity-compat` and provides Linux source ports built against
+its POSIX Win32 shim ([`docs/LINUX-CODE-MODS.md`](docs/LINUX-CODE-MODS.md)). EmblemWeave's native Linux runtime loads
+ELF `.so` code mods; eight real mods were compiled, loaded and entered with a synthetic host, but Linux gameplay with
+ported mods has not been verified. Steam Deck and Proton are untested here.
 
 ## Installation
 
@@ -339,7 +341,7 @@ dependencies) and `assets/`. The reference implementation is `plugins/trinity_co
   window run with a plugin driving the grade has been recorded yet.
 - **`nxp.capture` needs a bound renderer.** A launcher-only or headless process returns `NULL` and a plugin must ask
   again when play starts.
-- **Linux has no game host.** The `.so` builds, exports and loads in the native harness; no Linux launcher or runtime was
+- **Linux gameplay with code mods is unverified.** The `.so` builds, exports and loads in the native harness; EmblemWeave's Linux runtime has loader tests for ELF `.so` mods, but no live gameplay run with a ported mod has been
   exercised. Steam Deck and Proton are untested.
 - **Native plugins are trusted code.** Path checks and manifest validation reduce accidents; they do not contain
   malicious DLLs.

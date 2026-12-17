@@ -233,7 +233,7 @@ endif()
 # What a mod package holds, which format each part is in, and which compatibility class it falls into
 # (include/trinity/compat.h). No host headers and no NXP dependency: a launcher consumes it through the CLI or links the
 # static library. The engine never runs anything from the package.
-add_library(trinity_compat STATIC src/compat/compat.cpp src/compat/interface.cpp)
+add_library(trinity_compat STATIC src/compat/compat.cpp src/compat/binary.cpp src/compat/interface.cpp)
 target_include_directories(trinity_compat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 # The runtime module is a shared library and links this engine into itself.
 set_target_properties(trinity_compat PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -258,4 +258,103 @@ if(TRINITY_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
     add_test(NAME compat_interface COMMAND compat_interface_test)
+endif()
+
+# ---- Linux source ports and Win32 portability shim ----------------------------------------------------------------
+# Real code mods rebuilt from their upstream sources against the public NxModApi ABI. The shim headers and library are
+# used only on Linux; Windows mods keep building with the Windows SDK. Ports are skipped when the NxModApi headers are
+# not available (for example a Trinity-only checkout without EmblemWeave).
+option(TRINITY_BUILD_PORTS "Build Linux ports of existing NxModApi code mods" ON)
+if(TRINITY_BUILD_PORTS AND NOT WIN32 AND EXISTS "${NXP_NXMOD_ROOT}/runtime/include/nxrt/mod_api.h")
+    find_package(Threads REQUIRED)
+    add_library(trinity_win32_compat STATIC src/compat/win32_compat.cpp)
+    set_target_properties(trinity_win32_compat PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(trinity_win32_compat PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/trinity/win32_compat"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        ${TRINITY_HOST_INCLUDES})
+    target_link_libraries(trinity_win32_compat PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+
+    set(TRINITY_PORT_COMPILE_FLAGS -O2)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        list(APPEND TRINITY_PORT_COMPILE_FLAGS -fdeclspec)
+    else()
+        list(APPEND TRINITY_PORT_COMPILE_FLAGS "-D__declspec(x)=")
+    endif()
+    set(TRINITY_PORT_OUTPUT_DIR "${CMAKE_BINARY_DIR}/ports")
+
+    function(trinity_add_port target source)
+        cmake_parse_arguments(PORT "SHIM" "" "SOURCES" ${ARGN})
+        add_library(${target} SHARED ${source} ${PORT_SOURCES})
+        target_include_directories(${target} PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/include/trinity/win32_compat"
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            ${TRINITY_HOST_INCLUDES})
+        target_compile_features(${target} PRIVATE cxx_std_20)
+        target_compile_options(${target} PRIVATE ${TRINITY_PORT_COMPILE_FLAGS} -fvisibility=default)
+        set_target_properties(${target} PROPERTIES
+            PREFIX ""
+            LIBRARY_OUTPUT_DIRECTORY "${TRINITY_PORT_OUTPUT_DIR}")
+        if(PORT_SHIM)
+            # The upstream entry is renamed at compile time; the shared wrapper binds the host and exports nxmod_init.
+            set_source_files_properties(${source} PROPERTIES COMPILE_DEFINITIONS "nxmod_init=trinity_upstream_nxmod_init")
+            target_sources(${target} PRIVATE ports/common/win32_port_entry.cpp)
+            target_link_libraries(${target} PRIVATE trinity_win32_compat)
+            target_compile_options(${target} PRIVATE -fvisibility=hidden)
+        endif()
+    endfunction()
+
+    # Pure NxModApi mods: no source changes; entry points are exported by -fvisibility=default.
+    trinity_add_port(port_one_tend ports/one-tend/src/one_tend.cpp)
+    trinity_add_port(port_inventory_9999 ports/inventory-9999/src/inventory_9999.cpp)
+    trinity_add_port(port_auto_travel ports/auto-travel/src/auto_travel.cpp)
+    trinity_add_port(port_no_more_clicking ports/no-more-clicking/src/manual_stacking.cpp)
+
+    # Mods with Windows API use: source compiled unchanged against the POSIX shim.
+    trinity_add_port(port_carry_weight ports/carry-weight/src/carry_weight.cpp SHIM)
+    set_source_files_properties(ports/carry-weight/src/carry_weight.cpp PROPERTIES
+        COMPILE_DEFINITIONS "nxmod_init=trinity_upstream_nxmod_init;nxmod_early=trinity_upstream_nxmod_early")
+    target_compile_definitions(port_carry_weight PRIVATE TRINITY_PORT_EARLY)
+    trinity_add_port(port_quicksave ports/quicksave/src/quick_save.cpp SHIM)
+    trinity_add_port(port_turn_control ports/turn-control/src/turn_control.cpp SHIM)
+    trinity_add_port(port_level_up_reroll ports/level-up-reroll/src/level_up_reroll.cpp SHIM)
+
+    if(TRINITY_BUILD_TESTS)
+        add_executable(win32_compat_test tests/win32_compat_test.cpp)
+        target_include_directories(win32_compat_test PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/include/trinity/win32_compat"
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            ${TRINITY_HOST_INCLUDES})
+        target_compile_features(win32_compat_test PRIVATE cxx_std_20)
+        target_link_libraries(win32_compat_test PRIVATE trinity_win32_compat)
+        add_test(NAME win32_compat_shim COMMAND win32_compat_test)
+
+        # Upstream pure-logic tests, compiled against the vendored port sources.
+        add_executable(port_inventory_logic_test ports/inventory-9999/tests/test_inventory_9999_logic.cpp)
+        target_compile_features(port_inventory_logic_test PRIVATE cxx_std_20)
+        add_test(NAME port_inventory_logic COMMAND port_inventory_logic_test)
+        add_executable(port_auto_travel_logic_test ports/auto-travel/tests/test_auto_travel_logic.cpp)
+        target_compile_features(port_auto_travel_logic_test PRIVATE cxx_std_20)
+        add_test(NAME port_auto_travel_logic COMMAND port_auto_travel_logic_test)
+        add_executable(port_no_more_clicking_logic_test ports/no-more-clicking/tests/test_manual_logic.cpp)
+        target_compile_features(port_no_more_clicking_logic_test PRIVATE cxx_std_20)
+        add_test(NAME port_no_more_clicking_logic COMMAND port_no_more_clicking_logic_test)
+        add_executable(port_carry_weight_logic_test ports/carry-weight/tests/test_carry_weight_logic.cpp)
+        target_compile_features(port_carry_weight_logic_test PRIVATE cxx_std_20)
+        add_test(NAME port_carry_weight_logic COMMAND port_carry_weight_logic_test)
+
+        add_executable(port_harness tests/port_harness.cpp)
+        target_include_directories(port_harness PRIVATE ${TRINITY_HOST_INCLUDES})
+        target_compile_features(port_harness PRIVATE cxx_std_20)
+        target_link_libraries(port_harness PRIVATE ${CMAKE_DL_LIBS})
+        add_test(NAME port_loader_harness COMMAND port_harness
+            "$<TARGET_FILE:port_one_tend>"
+            "$<TARGET_FILE:port_inventory_9999>"
+            "$<TARGET_FILE:port_auto_travel>"
+            "$<TARGET_FILE:port_no_more_clicking>"
+            "$<TARGET_FILE:port_carry_weight>"
+            "$<TARGET_FILE:port_quicksave>"
+            "$<TARGET_FILE:port_turn_control>"
+            "$<TARGET_FILE:port_level_up_reroll>")
+    endif()
 endif()

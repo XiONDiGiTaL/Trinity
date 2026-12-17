@@ -1,0 +1,53 @@
+name: Linux compatibility and port tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-compat:
+    name: Build and test compatibility tools and Linux ports
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The Linux ports and the compatibility adapter compile against the public
+      # NxModApi/NxRecomp headers; no host runtime is executed or required.
+      - uses: actions/checkout@v4
+        with:
+          repository: XiONDiGiTaL/EmblemWeave
+          path: EmblemWeave
+      - name: Install the toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y cmake ninja-build g++ python3
+      - name: Configure and build
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DNXP_NXMOD_ROOT="$GITHUB_WORKSPACE/EmblemWeave/engine/fefw-recomp"
+          cmake --build build-linux -j 4
+      - name: Run CTest
+        run: ctest --test-dir build-linux --output-on-failure
+      - name: Inspect a compiled port and a Windows DLL if the checkout has one
+        run: |
+          ./build-linux/trinity-compat inspect build-linux/ports/port_one_tend.so
+          dll="$(find EmblemWeave -iname '*.dll' -print -quit)"
+          if [ -n "$dll" ]; then
+            ./build-linux/trinity-compat inspect "$dll"
+          else
+            echo "no packaged Windows DLL in the checkout; synthetic PE fixtures ran in compat_test"
+          fi
+      - name: Validate the plugin manifest and Python tools
+        run: |
+          python3 tools/validate_plugin.py plugins/trinity_core/plugin.json --allow-missing-entry
+          python3 -m unittest discover -s tests -p "test_*.py"
+      - name: Build the static compatibility tool
+        run: |
+          g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp tools/compat/main.cpp -o trinity-compat
+          ./trinity-compat inspect build-linux/ports/port_one_tend.so

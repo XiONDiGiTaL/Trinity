@@ -5,7 +5,8 @@
 // across hosts: what a package contains, which format each part is in, which compatibility class it falls into, and
 // the exact reason when it cannot be used. A host that shows its own answer instead of this one will drift.
 //
-// Nothing here executes a file from the package. Analysis reads names, sizes and a bounded prefix of each file.
+// Nothing here executes a file from the package. Analysis reads names, sizes, bounded file prefixes and bounded
+// binary metadata. PE files are parsed as data only.
 #pragma once
 
 #include <cstddef>
@@ -44,6 +45,72 @@ const char* to_string(Platform platform);
 /// True when the package can be installed at all (Direct, Preparation, BuildIntegration or RuntimeIntegration).
 bool installable(Status status);
 
+// ---- binary inspection ------------------------------------------------------------------------------------------------
+
+/// Container/executable format read from the file header, never from its extension.
+enum class BinaryFormat { Unknown, PE32, PE32Plus, ELF32, ELF64 };
+
+/// CPU architecture from the container header.
+enum class BinaryArch { Unknown, X86, X64, Arm32, Arm64, Riscv64 };
+
+/// What a host can reasonably do with a native module, given its actual imports and metadata.
+enum class Portability {
+    Unknown,                    ///< not a native module or not inspected
+    NativeLinux,                ///< ELF64 shared object for this runtime
+    SourceRecompile,            ///< Windows module; source can be rebuilt against the Trinity portability layer
+    ShimCompatible,             ///< Windows module whose imports are covered by the Trinity POSIX shim (source rebuild)
+    PeExecutionCandidate,       ///< Windows x64 module that an optional PE execution layer could attempt, not supported
+    BlockedWindowsSpecific,     ///< GUI, COM, .NET, wrong architecture, or no mod entry point
+    FundamentallyIncompatible,  ///< cannot run or be translated without a rewrite
+    InsufficientlyUnderstood,   ///< malformed, packed, truncated or unsupported format
+};
+
+const char* to_string(BinaryFormat format);
+const char* to_string(BinaryArch arch);
+const char* to_string(Portability portability);
+
+/// Everything the inspector learned about one native module. All lists are bounded.
+struct BinaryReport {
+    std::string file;                 ///< path relative to the package root
+    BinaryFormat format = BinaryFormat::Unknown;
+    BinaryArch arch = BinaryArch::Unknown;
+    bool is_dll = false;              ///< PE DLL characteristic or extension
+    bool is_shared_object = false;    ///< ELF ET_DYN
+    uint64_t entry = 0;               ///< entry point RVA (PE) or virtual address (ELF)
+    uint32_t machine = 0;             ///< raw COFF/ELF machine value
+    uint64_t image_size = 0;          ///< SizeOfImage (PE) or highest loaded end (ELF), when known
+    std::vector<std::string> sections;
+    std::vector<std::string> exports;
+    std::vector<std::string> imports;         ///< PE: "dll!function"; ELF: undefined dynamic symbols
+    std::vector<std::string> dependencies;    ///< PE imported DLLs, ELF DT_NEEDED names
+    std::vector<std::string> delay_imports;
+    bool has_relocations = false;
+    bool has_tls = false;
+    bool has_exceptions = false;
+    bool has_clr = false;             ///< .NET / CLR metadata directory or COM descriptor
+    bool has_delay_imports = false;
+    bool has_com_descriptor = false;
+    std::string subsystem;            ///< PE subsystem or ELF interpreter
+    std::string compiler;             ///< best-effort compiler/runtime signature
+    std::string soname;               ///< ELF DT_SONAME
+    std::string interpreter;          ///< ELF PT_INTERP
+    Portability portability = Portability::Unknown;
+    std::string portability_reason;
+    std::vector<std::string> actions;      ///< practical steps, e.g. "recompile from source with Trinity shim"
+    std::vector<std::string> unsupported;  ///< exact blockers
+};
+
+/// Parse a bounded buffer as PE32, PE32+ or ELF (32/64) without executing or mapping it.
+BinaryReport inspect_binary(const uint8_t* data, size_t size, const std::string& file = {});
+BinaryReport inspect_binary(const std::vector<uint8_t>& bytes, const std::string& file = {});
+
+/// Read at most 64 MiB of a file and inspect it. A missing or short file returns InsufficientlyUnderstood.
+BinaryReport inspect_file(const std::string& path, const std::string& report_name = {});
+
+/// The host platform/arch names used by options and reports. On Linux these are "linux" and "x64"/"arm64".
+std::string host_platform();
+std::string host_arch();
+
 // ---- components -------------------------------------------------------------------------------------------------------
 
 enum class ComponentKind {
@@ -70,6 +137,13 @@ struct Component {
     bool needs_build = false;
     bool needs_runtime = false;
     uint64_t bytes = 0;
+    // Binary details appended for native code modules. Empty for non-code components.
+    std::string platform;               ///< "windows", "linux", "macos" or empty
+    std::string arch;                   ///< "x64", "x86", "arm64", "arm32", "riscv64" or empty
+    std::string binary_format;          ///< "pe32", "pe32+", "elf64", "elf32" or empty
+    std::string portability;            ///< Portability token, empty for non-code components
+    std::string portability_reason;
+    bool selected = true;               ///< selected for the requested host platform/arch
 };
 
 // ---- the package ------------------------------------------------------------------------------------------------------
@@ -88,6 +162,9 @@ struct Package {
     std::string version;
     std::string target_game;            ///< e.g. "fefw", when a manifest or a patch names it
     std::string target_build;           ///< the executable build the patches were made for
+    std::string host_platform;          ///< platform requested for artifact selection
+    std::string host_arch;              ///< architecture requested for artifact selection
+    std::string selected_artifact;      ///< relative path selected for this host, when there is one
 
     std::vector<Component> components;
     std::vector<std::string> dependencies;   ///< other mods or plugins the package needs
@@ -95,6 +172,7 @@ struct Package {
     std::vector<std::string> conversions;    ///< operations a host or Trinity can perform on it
     std::vector<std::string> unsupported;    ///< exact incompatibilities, one sentence each
     std::vector<std::string> notes;          ///< facts that are not problems
+    std::vector<BinaryReport> binaries;      ///< PE/ELF metadata for every native module seen
 
     Status status = Status::Unsupported;     ///< the package's own class: the most demanding component
     std::string summary;                     ///< one line for a list row
@@ -114,6 +192,10 @@ struct AnalyzeOptions {
     std::string host_game;
     /// The host id a plugin manifest must list, e.g. "emblemweave". Empty skips that check.
     std::string host_id;
+    /// Host platform and architecture for artifact selection ("linux"/"x64", "windows"/"x64"). Empty keeps the
+    /// historical host-agnostic classification (all native modules are installable/runtime-integration).
+    std::string host_platform;
+    std::string host_arch;
     /// Refuse a package larger than this. A mod is small; a bomb is not.
     uint64_t max_bytes = 8ull << 30;
     /// Refuse a package with more files than this.
@@ -127,7 +209,7 @@ struct AnalyzeOptions {
 /// Analyse a folder. Never throws for a bad package: an unreadable folder comes back as Unsupported with the reason.
 Package analyze(const std::string& root, const AnalyzeOptions& options = {});
 
-/// The report a host shows and logs. Stable keys; see docs/COMPAT.md.
+/// The report a host shows and logs. Stable keys; new fields are appended; see docs/COMPAT.md.
 std::string to_json(const Package& package);
 
 // ---- format helpers, exposed for hosts and for tests ------------------------------------------------------------------

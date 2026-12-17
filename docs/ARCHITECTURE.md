@@ -274,7 +274,7 @@ Unresolved risks:
 - ARM64 support;
 - host and plugin built against different copies of the header.
 
-Linux x64 is built as `libTrinity.so` and loaded by the native `dlopen` harness. No Linux game launcher or game runtime has been tested, and no single-binary-for-everything claim is made.
+Linux x64 is built as `libTrinity.so` and loaded by the native `dlopen` harness and by EmblemWeave's native Linux runtime (which loads ELF `.so` code mods and prefers them over `.dll` in multi-platform packages). `trinity-compat` inspects PE/ELF modules without executing them, and `ports/` holds real Linux source ports built against the POSIX Win32 shim. See [`LINUX-CODE-MODS.md`](LINUX-CODE-MODS.md). No single-binary-for-everything claim is made, and Linux gameplay with ported mods has not been verified here.
 
 ## 13. Security model
 
