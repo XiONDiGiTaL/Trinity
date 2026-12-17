@@ -616,18 +616,25 @@ void parse_elf_sections(const uint8_t* data, size_t size, const ElfInfo& e, Bina
 }
 
 void inspect_elf(const uint8_t* data, size_t size, BinaryReport& report) {
-    if (size < 52 || data[0] != 0x7f || data[1] != 'E' || data[2] != 'L' || data[3] != 'F') return;
+    if (data[0] != 0x7f || data[1] != 'E' || data[2] != 'L' || data[3] != 'F') return;
+    if (size < 52) {
+        report.portability = Portability::InsufficientlyUnderstood;
+        report.portability_reason = "ELF header is truncated";
+        report.unsupported.push_back(report.portability_reason);
+        return;
+    }
     ElfInfo e;
     e.is64 = data[4] == 2;
     e.little = data[5] == 1;
     if (data[4] != 1 && data[4] != 2) return;
     if (data[5] != 1 && data[5] != 2) return;
-    if (!e.is64) {
-        report.format = BinaryFormat::ELF32;
-    } else {
-        report.format = BinaryFormat::ELF64;
+    if (!in_bounds(0, e.is64 ? 64 : 52, size)) {
+        report.portability = Portability::InsufficientlyUnderstood;
+        report.portability_reason = "ELF header is truncated";
+        report.unsupported.push_back(report.portability_reason);
+        return;
     }
-    if (!in_bounds(0, e.is64 ? 64 : 52, size)) return;
+    report.format = e.is64 ? BinaryFormat::ELF64 : BinaryFormat::ELF32;
     e.type = static_cast<uint16_t>(rd16(data + 16, e.little));
     e.machine = static_cast<uint16_t>(rd16(data + 18, e.little));
     report.machine = e.machine;

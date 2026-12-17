@@ -89,6 +89,8 @@ int main() {
     g_keys[225] = true;  // left shift
     check((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0, "VK_SHIFT reads the left shift scancode");
     check(GetAsyncKeyState(VK_F9) == 0, "an unpressed key reads zero");
+    g_keys[104] = true;  // SDL_SCANCODE_F13
+    check((GetAsyncKeyState(0x7c) & 0x8000) != 0, "VK_F13 maps to SDL scancode 104");
     std::memset(g_keys, 0, sizeof(g_keys));
 
     // XInput bridge from SDL gamepad bits/axes.

@@ -355,6 +355,7 @@ if(TRINITY_BUILD_PORTS AND NOT WIN32 AND EXISTS "${NXP_NXMOD_ROOT}/runtime/inclu
             "$<TARGET_FILE:port_carry_weight>"
             "$<TARGET_FILE:port_quicksave>"
             "$<TARGET_FILE:port_turn_control>"
-            "$<TARGET_FILE:port_level_up_reroll>")
+            "$<TARGET_FILE:port_level_up_reroll>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ports/level-up-reroll/exefs/level_up_reroll.sites")
     endif()
 endif()

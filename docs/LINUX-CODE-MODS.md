@@ -135,7 +135,7 @@ present on this machine.
 | Carry Weight | `shim-compatible` (bcrypt/USER32/KERNEL32) | C | L | I (`nxmod_early`=0, `nxmod_init`=1) | F | G: not tested |
 | Quick Save | `shim-compatible` (USER32/KERNEL32) | C | L | I declined (-2: no game build) | not applicable | G: not tested |
 | Turn Control | `shim-compatible` (USER32/KERNEL32) | C | L | I declined (-2: no game build) | not applicable | G: not tested |
-| Level-Up Reroll | `shim-compatible` (USER32/KERNEL32) | C | L | I (1) | not applicable | G: not tested |
+| Level-Up Reroll | `shim-compatible` (USER32/KERNEL32) | C (+ upstream `.sites`) | L | I (1) | not applicable | G: not tested |
 | BustScaler | packaged DLL: `shim-compatible` | not ported (source not present) | - | - | - | Windows-only |
 | Native Appearance / Wardrobe | source uses Windows GUI/COM; `blocked-windows-specific` | not ported (GUI rewrite required) | - | - | - | Windows-only |
 
@@ -145,10 +145,14 @@ in-game behavior.
 
 ## 8. Testing and dependencies
 
-Trinity CTest covers `compat_analysis` (synthetic PE32/PE32+, PE32+ shim/GUI/CLR/no-entry, truncated PE, synthetic
-ELF64 with section/symbol/compiler checks, host artifact selection for dual/DLL-only/wrong-arch/multi-platform
-plugin manifests), `win32_compat_shim`, `port_loader_harness`, and four upstream logic tests. Python tests cover the
-manifest validator. EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input` snapshot readers.
+Trinity CTest covers `compat_analysis` (synthetic PE32/PE32+, PE32+ shim/GUI/CLR/no-entry, truncated PE and ELF,
+synthetic ELF64 with section/symbol/compiler checks, host artifact selection for dual/DLL-only/wrong-arch/multi-platform
+plugin manifests including qualified `linux-x64` entries and Linux arm64 refusal), `win32_compat_shim`,
+`port_loader_harness` (all eight ports plus the Level-Up Reroll `.sites` file), and four upstream logic tests. Python
+tests cover the manifest validator. EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input`
+snapshot readers; setting `NXRT_TEST_REAL_PORT` additionally stages the real One Tend port through the runtime's
+`mods_dll` loader path. Linux release packaging builds `trinity-compat` statically so it runs without a matching
+host libstdc++.
 
 Dependencies introduced: none. C++17 standard library, `libdl`/pthreads on Linux and the existing zstd/SDL/Vulkan
 host stack; Python standard library for the validator. No Wine/Proton/.NET/Mono, no background daemon, no root or

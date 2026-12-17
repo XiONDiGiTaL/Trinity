@@ -162,9 +162,6 @@ struct Package {
     std::string version;
     std::string target_game;            ///< e.g. "fefw", when a manifest or a patch names it
     std::string target_build;           ///< the executable build the patches were made for
-    std::string host_platform;          ///< platform requested for artifact selection
-    std::string host_arch;              ///< architecture requested for artifact selection
-    std::string selected_artifact;      ///< relative path selected for this host, when there is one
 
     std::vector<Component> components;
     std::vector<std::string> dependencies;   ///< other mods or plugins the package needs
@@ -172,13 +169,17 @@ struct Package {
     std::vector<std::string> conversions;    ///< operations a host or Trinity can perform on it
     std::vector<std::string> unsupported;    ///< exact incompatibilities, one sentence each
     std::vector<std::string> notes;          ///< facts that are not problems
-    std::vector<BinaryReport> binaries;      ///< PE/ELF metadata for every native module seen
 
     Status status = Status::Unsupported;     ///< the package's own class: the most demanding component
     std::string summary;                     ///< one line for a list row
     bool installable = false;
     uint64_t files = 0;                      ///< files seen
     uint64_t bytes = 0;                      ///< bytes seen
+    // Appended for host artifact selection; existing member offsets are unchanged.
+    std::string host_platform;          ///< platform requested for artifact selection
+    std::string host_arch;              ///< architecture requested for artifact selection
+    std::string selected_artifact;      ///< relative path selected for this host, when there is one
+    std::vector<BinaryReport> binaries; ///< PE/ELF metadata for every native module seen
 };
 
 // ---- analysis ---------------------------------------------------------------------------------------------------------
@@ -192,10 +193,6 @@ struct AnalyzeOptions {
     std::string host_game;
     /// The host id a plugin manifest must list, e.g. "emblemweave". Empty skips that check.
     std::string host_id;
-    /// Host platform and architecture for artifact selection ("linux"/"x64", "windows"/"x64"). Empty keeps the
-    /// historical host-agnostic classification (all native modules are installable/runtime-integration).
-    std::string host_platform;
-    std::string host_arch;
     /// Refuse a package larger than this. A mod is small; a bomb is not.
     uint64_t max_bytes = 8ull << 30;
     /// Refuse a package with more files than this.
@@ -204,6 +201,10 @@ struct AnalyzeOptions {
     size_t max_files_per_component = 64;
     /// Follow symbolic links. Off by default: a link can point outside the package.
     bool follow_links = false;
+    // Appended for host artifact selection; existing member offsets are unchanged. Empty keeps the historical
+    // host-agnostic classification (all native modules are installable/runtime-integration).
+    std::string host_platform;
+    std::string host_arch;
 };
 
 /// Analyse a folder. Never throws for a bad package: an unreadable folder comes back as Unsupported with the reason.

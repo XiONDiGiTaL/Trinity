@@ -459,6 +459,14 @@ void test_binary_fixtures() {
 
     const compat::BinaryReport truncated = compat::inspect_binary(bytes_of("MZ"), "exefs/Short.dll");
     check(truncated.portability == compat::Portability::InsufficientlyUnderstood, "a short PE file is insufficiently understood");
+    std::vector<uint8_t> short_elf = {0x7f, 'E', 'L', 'F', 2, 1, 1};
+    const compat::BinaryReport short_elf_report = compat::inspect_binary(short_elf, "lib/Short.so");
+    check(short_elf_report.portability == compat::Portability::InsufficientlyUnderstood, "a short ELF header is insufficiently understood");
+    check(short_elf_report.format == compat::BinaryFormat::Unknown, "a short ELF header is not given a format");
+    std::vector<uint8_t> elf60(60, 0);
+    elf60[0] = 0x7f; elf60[1] = 'E'; elf60[2] = 'L'; elf60[3] = 'F'; elf60[4] = 2; elf60[5] = 1;
+    const compat::BinaryReport elf60_report = compat::inspect_binary(elf60, "lib/Truncated.so");
+    check(elf60_report.portability == compat::Portability::InsufficientlyUnderstood, "a truncated ELF64 header is insufficiently understood");
 
     const std::vector<uint8_t> elf = bytes_of(make_elf64());
     const compat::BinaryReport er = compat::inspect_binary(elf, "exefs/Mod.so");
@@ -580,6 +588,36 @@ void test_plugin_multiplatform_manifest() {
         if (line.find("provides no linux artifact") != std::string::npos) no_linux_entry = true;
     }
     check(no_linux_entry, "the manifest refusal says no Linux artifact is present");
+
+    const fs::path arm_root = scratch() / "PluginArm";
+    write_file(arm_root / "plugin.json",
+               "{\"schema\":1,\"id\":\"org.example.multi\",\"version\":\"1.0.0\",\"abi\":{\"min\":1,\"max\":1},"
+               "\"hosts\":[\"emblemweave\"],\"entry\":{\"windows\":\"Mod.dll\",\"linux\":\"lib/Mod.so\"}}");
+    write_file(arm_root / "exefs" / "Mod.dll", make_pe(true, "nxp_get_plugin", "KERNEL32.dll", "GetTickCount64"));
+    write_file(arm_root / "lib" / "Mod.so", make_elf64());
+    compat::AnalyzeOptions arm_options = options;
+    arm_options.host_arch = "arm64";
+    const compat::Package arm_refused = compat::analyze(arm_root.string(), arm_options);
+    check(!arm_refused.installable, "an x64 plugin manifest is not installable on Linux arm64");
+    check(arm_refused.selected_artifact.empty(), "a mismatched host architecture selects no manifest entry");
+    bool arch_named = false;
+    for (const auto& line : arm_refused.unsupported) {
+        if (line.find("does not match host linux/arm64") != std::string::npos) arch_named = true;
+    }
+    check(arch_named, "the manifest refusal explains the architecture mismatch");
+
+    const fs::path qualified = scratch() / "PluginQualified";
+    write_file(qualified / "plugin.json",
+               "{\"schema\":1,\"id\":\"org.example.qual\",\"version\":\"1.0.0\",\"abi\":{\"min\":1,\"max\":1},"
+               "\"hosts\":[\"emblemweave\"],\"entry\":{\"linux-x64\":\"lib/Mod.so\"}}");
+    write_file(qualified / "lib" / "Mod.so", make_elf64());
+    const compat::Package qual_x64 = compat::analyze(qualified.string(), options);
+    check(qual_x64.installable && qual_x64.selected_artifact == "lib/Mod.so",
+          "a qualified linux-x64 manifest entry is selected on Linux x64");
+    compat::AnalyzeOptions arm_opts = options;
+    arm_opts.host_arch = "arm64";
+    const compat::Package qual_arm = compat::analyze(qualified.string(), arm_opts);
+    check(!qual_arm.installable, "a linux-x64-only manifest entry is refused on Linux arm64");
 }
 
 }  // namespace

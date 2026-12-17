@@ -31,7 +31,10 @@ cmake --build build-linux
 ctest --test-dir build-linux --output-on-failure
 ```
 
-`build-linux/ports/port_*.so` are the eight Linux modules. `port_inventory_logic`, `port_auto_travel_logic`,
+`build-linux/ports/port_*.so` are the eight Linux modules. Install `port_level_up_reroll.so` as
+`exefs/level_up_reroll.so` together with its upstream `exefs/level_up_reroll.sites` file (kept at
+`ports/level-up-reroll/exefs/level_up_reroll.sites`); EmblemWeave merges that file into the native build.
+The harness also validates the `.sites` file's `@nsobid` and hook-site entries. `port_inventory_logic`, `port_auto_travel_logic`,
 `port_no_more_clicking_logic` and `port_carry_weight_logic` run the upstream pure-logic tests.
 `port_harness` `dlopen`s every port and enters `nxmod_early` (when exported) and `nxmod_init` with a synthetic
 NxModApi v6 table and no mapped game. On Arch Linux x64 with GCC 16.2.1 all eight modules loaded and their entries were

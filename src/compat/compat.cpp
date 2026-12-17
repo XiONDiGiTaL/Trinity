@@ -181,14 +181,24 @@ void keep(Component& c, const std::string& rel, size_t limit) {
     if (c.files.size() < limit) c.files.push_back(rel);
 }
 
-bool exists_in_package(const fs::path& root, const std::string& rel) {
+std::string resolve_in_package(const fs::path& root, const std::string& rel) {
+    if (rel.empty() || rel[0] == '/' || rel[0] == '\\') return {};
+    const std::string clean = [&] {
+        std::string r = rel;
+        for (char& ch : r) if (ch == '\\') ch = '/';
+        return r;
+    }();
+    if (clean.find("..") != std::string::npos) return {};
     std::error_code ec;
     const fs::path base = root;
-    if (fs::is_regular_file(base / fs::u8path(rel), ec)) return true;
-    if (fs::is_regular_file(base / "exefs" / fs::u8path(rel), ec)) return true;
-    if (fs::is_regular_file(base / "lib" / fs::u8path(rel), ec)) return true;
-    return false;
+    const char* prefixes[] = {"", "exefs/", "lib/"};
+    for (const char* prefix : prefixes) {
+        const std::string candidate = std::string(prefix) + clean;
+        if (fs::is_regular_file(base / fs::u8path(candidate), ec)) return candidate;
+    }
+    return {};
 }
+
 
 std::string platform_of(const BinaryReport& b) {
     switch (b.format) {
@@ -764,17 +774,27 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
     // ---- the plugin manifest, when the package has one ----
     if (!manifest_text.empty()) {
         Component& c = slot(package.components, ComponentKind::NativePlugin);
-        std::string id, version, entry_windows, entry_linux;
+        std::string id, version;
         json_string(manifest_text, "id", id);
         json_string(manifest_text, "version", version);
         const std::vector<std::string> hosts = json_strings(manifest_text, "hosts");
         const std::vector<std::string> caps = json_strings(manifest_text, "capabilities");
+        const std::vector<std::string> requires = json_strings(manifest_text, "requires");
+        const std::vector<std::string> game_builds = json_strings(manifest_text, "game_builds");
         int abi_min = 0, abi_max = 0;
         const bool has_abi = json_abi(manifest_text, abi_min, abi_max);
         if (!version.empty()) package.version = version;
         for (const auto& cap : caps) package.capabilities.push_back(cap);
+        for (const auto& req : requires) package.capabilities.push_back(req);
         if (!id.empty()) package.notes.push_back("plugin id " + id);
+        if (!game_builds.empty()) {
+            if (package.target_build.empty()) package.target_build = game_builds.front();
+            package.notes.push_back("plugin declares " + std::to_string(game_builds.size()) + " compatible game build(s)");
+        }
+        const bool has_hook_sites = manifest_text.find("\"hook_sites\"") != std::string::npos;
+        if (has_hook_sites) package.notes.push_back("plugin declares hook-site requirements; EmblemWeave checks them against the game build");
 
+        std::string entry_windows, entry_linux, entry_windows_x64, entry_linux_x64, entry_linux_arm64;
         const size_t entry_at = manifest_text.find("\"entry\"");
         if (entry_at != std::string::npos) {
             const size_t open = manifest_text.find('{', entry_at);
@@ -783,30 +803,106 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
                 const std::string body = manifest_text.substr(open, close - open + 1);
                 json_string(body, "windows", entry_windows);
                 json_string(body, "linux", entry_linux);
+                json_string(body, "windows-x64", entry_windows_x64);
+                json_string(body, "linux-x64", entry_linux_x64);
+                json_string(body, "linux-arm64", entry_linux_arm64);
             }
         }
-        const bool have_win = !entry_windows.empty() && exists_in_package(root, entry_windows);
-        const bool have_lin = !entry_linux.empty() && exists_in_package(root, entry_linux);
-        const bool entry_present = have_win || have_lin;
+        auto resolve = [&](const std::string& rel) { return rel.empty() ? std::string() : resolve_in_package(root, rel); };
+        const bool entry_present = !resolve(entry_windows).empty() || !resolve(entry_linux).empty() ||
+                                   !resolve(entry_windows_x64).empty() || !resolve(entry_linux_x64).empty() ||
+                                   !resolve(entry_linux_arm64).empty();
         const std::string wanted = lower(options.host_platform);
-        std::string chosen;
+        const std::string wanted_arch = lower(options.host_arch);
+        std::string chosen, chosen_resolved;
+        auto consider = [&](const std::string& rel) {
+            if (rel.empty()) return false;
+            const std::string resolved = resolve_in_package(root, rel);
+            if (resolved.empty()) return false;
+            chosen = rel;
+            chosen_resolved = resolved;
+            return true;
+        };
         bool platform_entry_ok = true;
+        std::string entry_problem;
         if (wanted == "linux") {
-            platform_entry_ok = have_lin;
-            if (have_lin) chosen = entry_linux;
+            bool ok = false;
+            if (wanted_arch == "arm64") ok = consider(entry_linux_arm64);
+            if (!ok && wanted_arch == "x64") ok = consider(entry_linux_x64);
+            if (!ok) ok = consider(entry_linux);
+            platform_entry_ok = ok;
         } else if (wanted == "windows") {
-            platform_entry_ok = have_win;
-            if (have_win) chosen = entry_windows;
+            bool ok = false;
+            if (wanted_arch.empty() || wanted_arch == "x64") ok = consider(entry_windows_x64);
+            if (!ok) ok = consider(entry_windows);
+            platform_entry_ok = ok;
         } else {
-            if (have_lin) chosen = entry_linux;
-            else if (have_win) chosen = entry_windows;
+            platform_entry_ok = consider(entry_linux) || consider(entry_windows);
         }
-        if (chosen.empty() && entry_present) chosen = have_lin ? entry_linux : entry_windows;
-        c.platform = chosen == entry_linux && have_lin ? "linux" : (have_win ? "windows" : "");
-        c.portability = c.platform == "linux" ? "native-linux" : "source-recompile";
+        // A manifest entry must resolve to a real binary that matches the requested platform and architecture; otherwise
+        // a package that only ships an x64 ELF is not installable on linux/arm64 through its plugin.json.
+        const BinaryReport* chosen_report = nullptr;
+        if (platform_entry_ok && !chosen_resolved.empty()) {
+            for (const auto& b : package.binaries) {
+                if (lower(b.file) == lower(chosen_resolved)) { chosen_report = &b; break; }
+            }
+            if (!wanted.empty()) {
+                if (!chosen_report) {
+                    const std::string ext = lower(fs::u8path(chosen_resolved).extension().string());
+                    const bool format_ok = (wanted == "linux" && ext == ".so") ||
+                                           (wanted == "windows" && (ext == ".dll" || ext == ".exe"));
+                    if (!format_ok) {
+                        platform_entry_ok = false;
+                        entry_problem = "plugin.json selects " + chosen_resolved + " which is not a " + wanted + " module";
+                    }
+                } else {
+                    const std::string fmt_plat = platform_of(*chosen_report);
+                    const bool format_ok = wanted == "linux"
+                        ? (chosen_report->format == BinaryFormat::ELF32 || chosen_report->format == BinaryFormat::ELF64)
+                        : (chosen_report->format == BinaryFormat::PE32 || chosen_report->format == BinaryFormat::PE32Plus);
+                    const std::string report_arch = to_string(chosen_report->arch);
+                    const bool arch_ok = wanted_arch.empty() || report_arch.empty() || report_arch == "unknown" ||
+                                         report_arch == wanted_arch;
+                    if (!format_ok || fmt_plat != wanted || !arch_ok) {
+                        platform_entry_ok = false;
+                        entry_problem = "plugin.json selects " + chosen_resolved + " (" +
+                            (chosen_report->format == BinaryFormat::Unknown ? "unknown format" : to_string(chosen_report->format)) +
+                            ", " + report_arch + ") which does not match host " + wanted +
+                            (wanted_arch.empty() ? "" : "/" + wanted_arch);
+                        chosen.clear();
+                        chosen_resolved.clear();
+                        chosen_report = nullptr;
+                    }
+                }
+            }
+        }
+        if (!platform_entry_ok) {
+            chosen.clear();
+            chosen_resolved.clear();
+            chosen_report = nullptr;
+        }
+        if (!chosen_resolved.empty()) {
+            c.platform = chosen_report ? platform_of(*chosen_report)
+                                       : (lower(fs::u8path(chosen_resolved).extension().string()) == ".so" ? "linux" : "windows");
+            if (chosen_report) {
+                c.arch = to_string(chosen_report->arch);
+                c.binary_format = to_string(chosen_report->format);
+                c.portability = to_string(chosen_report->portability);
+                c.portability_reason = chosen_report->portability_reason;
+            } else {
+                c.portability = c.platform == "linux" ? "native-linux" : "source-recompile";
+            }
+            keep(c, chosen_resolved, options.max_files_per_component);
+        }
         const bool host_ok = options.host_id.empty() || hosts.empty() ||
                              std::find(hosts.begin(), hosts.end(), options.host_id) != hosts.end();
         const bool abi_ok = !has_abi || (abi_min <= static_cast<int>(kApiVersion) && static_cast<int>(kApiVersion) <= abi_max);
+        bool build_ok = true;
+        if (!game_builds.empty() && !options.host_build.empty()) {
+            build_ok = false;
+            const std::string host_build = lower(options.host_build);
+            for (const auto& build : game_builds) if (lower(build) == host_build) build_ok = true;
+        }
         if (!entry_present) {
             c.status = Status::Unsupported;
             c.detail = "a plugin manifest with no module beside it";
@@ -814,10 +910,12 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             package.unsupported.push_back("plugin.json names an entry file the package does not contain");
         } else if (!platform_entry_ok) {
             c.status = Status::Unsupported;
-            c.detail = "a plugin manifest with no " + wanted + " module entry";
-            c.reason = "plugin.json provides no " + wanted + " artifact (windows=" +
-                       (entry_windows.empty() ? "none" : entry_windows) + ", linux=" +
-                       (entry_linux.empty() ? "none" : entry_linux) + ")";
+            c.detail = "a plugin manifest with no " + (wanted.empty() ? std::string("usable") : wanted) + " module entry";
+            c.reason = !entry_problem.empty()
+                ? entry_problem
+                : ("plugin.json provides no " + wanted + " artifact (windows=" +
+                   (entry_windows.empty() ? "none" : entry_windows) + ", linux=" +
+                   (entry_linux.empty() ? "none" : entry_linux) + ")");
             package.unsupported.push_back(c.reason);
         } else if (!abi_ok) {
             c.status = Status::Unsupported;
@@ -830,14 +928,20 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             c.detail = "a plugin that does not list this host";
             c.reason = "the manifest lists " + std::to_string(hosts.size()) + " host(s) and not " + options.host_id;
             package.unsupported.push_back(c.reason);
+        } else if (!build_ok) {
+            c.status = Status::Unsupported;
+            c.detail = "a plugin for another game build";
+            c.reason = "the manifest lists " + std::to_string(game_builds.size()) + " compatible game build(s) and not " +
+                       options.host_build;
+            package.unsupported.push_back(c.reason);
         } else {
             c.status = Status::RuntimeIntegration;
             c.needs_runtime = true;
             c.detail = "a Trinity/NXP plugin package";
             c.reason = "the runtime loads the module and validates its descriptor";
-            if (!chosen.empty()) {
+            if (!chosen_resolved.empty()) {
                 c.selected = true;
-                package.selected_artifact = chosen;
+                package.selected_artifact = chosen_resolved;
             }
         }
         package.platform = Platform::Native;

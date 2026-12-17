@@ -51,7 +51,7 @@ uint32_t sdl_scancode_for_vk(int vk) {
     if (vk >= '1' && vk <= '9') return 30u + static_cast<uint32_t>(vk - '1');
     if (vk == '0') return 39u;
     if (vk >= VK_F1 && vk <= VK_F12) return 58u + static_cast<uint32_t>(vk - VK_F1);
-    if (vk >= 0x7bu && vk <= VK_F24) return 104u + static_cast<uint32_t>(vk - 0x7b);   // VK_F13 = 0x7c
+    if (vk > VK_F12 && vk <= VK_F24) return 104u + static_cast<uint32_t>(vk - 0x7c);   // VK_F13 = 0x7c -> 104
     switch (vk) {
         case VK_BACK: return 42;
         case VK_TAB: return 43;

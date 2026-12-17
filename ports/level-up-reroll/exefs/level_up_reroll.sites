@@ -1,0 +1,3 @@
+@nsobid DB93B0125F4850601D61C3EDDE012F8EB2ECFE77
+inline 0x710177acf8  # Native level-up calculation, before the original roll.
+inline 0x710177c1bc  # Native level-up results screen update.

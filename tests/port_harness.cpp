@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <dlfcn.h>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -109,6 +110,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     int failures = 0;
+    int ports_checked = 0;
     const std::filesystem::path mod_dir = std::filesystem::temp_directory_path() /
         ("trinity-port-harness-" + std::to_string(static_cast<unsigned long>(getpid())));
     std::error_code ec;
@@ -116,6 +118,28 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string path = argv[i];
         const std::string name = std::filesystem::path(path).filename().string();
+        if (name.size() >= 6 && name.substr(name.size() - 6) == ".sites") {
+            std::ifstream in(path, std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const bool has_bid = text.find("@nsobid ") != std::string::npos;
+            bool has_site = false;
+            size_t pos = 0;
+            while (pos < text.size()) {
+                size_t end = text.find_first_of("\r\n", pos);
+                if (end == std::string::npos) end = text.size();
+                const std::string line = text.substr(pos, end - pos);
+                if (line.rfind("inline ", 0) == 0 || line.rfind("mid ", 0) == 0 || line.rfind("entry ", 0) == 0) has_site = true;
+                pos = end + 1;
+            }
+            if (!has_bid || !has_site) {
+                std::printf("FAIL %s: .sites file needs @nsobid and at least one hook site\n", name.c_str());
+                ++failures;
+            } else {
+                std::printf("PASS %s: @nsobid and hook site present\n", name.c_str());
+                ++ports_checked;
+            }
+            continue;
+        }
         g_logs.clear();
         dlerror();
         void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -139,6 +163,7 @@ int main(int argc, char** argv) {
         const int init_rc = init(&api, mod_dir.string().c_str());
         std::printf("PASS %s: dlopen=ok nxmod_init=present early=%d init=%d logs=%zu\n",
                     name.c_str(), early_rc, init_rc, g_logs.size());
+        ++ports_checked;
         dlclose(handle);
     }
     std::filesystem::remove_all(mod_dir, ec);
@@ -146,6 +171,6 @@ int main(int argc, char** argv) {
         std::printf("port_harness: %d port(s) failed to load\n", failures);
         return 1;
     }
-    std::printf("port_harness: all %d port(s) loaded and their entry points were entered (synthetic host, no game data)\n", argc - 1);
+    std::printf("port_harness: all %d item(s) loaded/validated and port entry points were entered (synthetic host, no game data)\n", ports_checked);
     return 0;
 }

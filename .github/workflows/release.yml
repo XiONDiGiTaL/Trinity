@@ -89,7 +89,10 @@ jobs:
           cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DNXP_NXMOD_ROOT="$GITHUB_WORKSPACE/EmblemWeave/engine/fefw-recomp" \
             -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF
-          cmake --build build-linux --target trinity_core trinity-compat -j 4
+          cmake --build build-linux --target trinity_core -j 4
+          # Static trinity-compat so the release tool runs on older distributions without a matching libstdc++.
+          g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp tools/compat/main.cpp -o build-linux/trinity-compat
+          strip build-linux/trinity-compat
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
