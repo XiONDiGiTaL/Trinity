@@ -204,15 +204,15 @@ ObeliskChamber; the 0.2.0 evidence for those hosts is unchanged.
 
 The adapter is linked into a plugin and implements `nxmod_init`. It builds an `NxpHostApi` from the `NxModApi` the host passes.
 
-| Host API | `nxp.ui` | `nxp.settings` | `nxp.files` | `nxp.frame` | `trinity.registry` |
-| --- | --- | --- | --- | --- | --- |
-| fefw-recomp API 3 | No | Yes | Yes | Yes | Forwarded when Trinity is loaded |
-| EmblemWeave API 4 | Yes | Yes | Yes | Yes | Forwarded when Trinity is loaded |
-| EmblemWeave API 6 | Yes, through `add_panel` | Yes | Yes | Yes | Native `get_interface` first, then Trinity discovery |
-| ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes | Forwarded when Trinity is loaded |
-| Any other API 6 host | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery |
+| Host API | `nxp.ui` | `nxp.settings` | `nxp.files` | `nxp.frame` | `trinity.registry` | `nxp.notice` |
+| --- | --- | --- | --- | --- | --- | --- |
+| fefw-recomp API 3 | No | Yes | Yes | Yes | Forwarded when Trinity is loaded | No |
+| EmblemWeave API 4 | Yes | Yes | Yes | Yes | Forwarded when Trinity is loaded | No |
+| EmblemWeave API 6/7 | Yes, through `add_panel` | Yes | Yes | Yes | Native `get_interface` first, then Trinity discovery | API 7 `notice` forwarded; API 6 only with a native `nxp.notice` |
+| ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes | Forwarded when Trinity is loaded | No |
+| Any other API 6/7 host | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery | API 7 `notice` forwarded; API 6 only with a native `nxp.notice` |
 
-The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5 or v6 host gets a panel if the table has `add_panel` and `panel_visible`.
+The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5, v6 or v7 host gets a panel if the table has `add_panel` and `panel_visible`. A v7 host gets `nxp.notice` only through its own `notice` member; if `get_interface("nxp.notice", 1)` returns `NULL`, the plugin logs a fallback. EmblemWeave's runtime serves `nxp.notice` and advertises `NXP_CAP_NOTICE`; the notice card is drawn by the overlay on the presenting thread.
 
 The adapter deliberately keeps the canvas at version 1. Headings, selectable rows and progress bars remain plugin-side compositions of v1 widgets; no canvas v2 or extra capability bit is exposed for them. This preserves strict v1 plugins that check `version == 1`, and reserves a future canvas version for host primitives that v1 cannot express.
 
@@ -314,9 +314,10 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | Trinity 0.3.0 panel is visually inspected in EmblemWeave | N | Panel registration is logged; the run was headless |
 | Trinity 0.3.0 provider/consumer session in fefw-recomp or ObeliskChamber | N | Not tested |
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
-| Compatibility adapter maps simulated API 3, 4, 5 and 6 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5`, `api6` passed |
+| NXP adapter forwards NxModApi 7 `notice` and withholds `nxp.notice` when absent | C, R | `nxmod_adapter_api7` passed; `notice_demo_host_test` and `notice_demo_fallback_host_test` passed |
+| Compatibility adapter maps simulated API 3, 4, 5, 6 and 7 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5`, `api6`, `api7` passed |
 | Adapter settings and file callbacks round-trip through fake host | C, R | `nxmod_adapter_test` |
-| `nxp.host` identity and capabilities match the root table | C, R | `nxmod_adapter_api3` through `api6` |
+| `nxp.host` identity and capabilities match the root table | C, R | `nxmod_adapter_api3` through `api7` |
 | `nxp.nxmod` returns the exact host table and forwards a v6 lookup | C, R | `nxmod_adapter_api6`; API 3-5 return the table without a lookup |
 | EmblemWeave development build loads `nxmod_init` | L | Runtime log in `docs/evidence/` |
 | Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | `docs/evidence/trinity-core-runtime.log`, `docs/evidence/mod-compat-runtime.log` |
@@ -382,19 +383,24 @@ One Windows x64 plugin built against this header and the compatibility adapter l
 
 ### Linux is not a Linux game result
 
-The ELF shared object is native and the native harness exercises the full NXP
-lifecycle. There is no Linux game launcher or Linux game runtime in this
-workspace, so the Linux claim must not be raised to gameplay or a launcher.
-Steam Deck and Proton were not tested.
+The ELF shared object is native and the Trinity host harness exercises the full
+NXP lifecycle, including host-rendered notice forwarding on 17 December 2026.
+EmblemWeave's native Linux runtime now loads ELF `.so` code mods and publishes
+`nxp.host`/`nxp.notice`; its loader test loads all eight Trinity Linux source
+ports with no error (recorded as loaded/waiting), and a headless overlay test
+draws a real notice in the presented frame. There is still no decoded game data
+or engine build on the audit machine, so this is not gameplay verification and
+no live window or exclusive-fullscreen notice was observed. Steam Deck and
+Proton were not tested.
 
 ## 7. Next verification steps
 
-1. Capture the Trinity panel in a windowed EmblemWeave run and exercise its settings; registration is not a visual check.
+1. Capture the Trinity panel in a windowed EmblemWeave run and exercise its settings and the Test notice button; registration and a headless notice card are not a live visual check.
 2. Draw and interact with the Trinity panel in a windowed ObeliskChamber run.
 3. Run one native Linux host or game runtime against `libTrinity.so`; the harness is not a game.
 4. Add a native EmblemWeave adapter that calls `nxp_get_plugin` directly.
 5. Exercise a Quicksave and a Turn Control action in gameplay after backing up saves; do not infer it from initialization.
-6. Re-test the panel path in a fefw-recomp runtime newer than the packaged 0.2.13; upstream master is already API 6.
+6. Re-test the panel path in a fefw-recomp runtime newer than the packaged 0.2.13; upstream master is already API 6 and can forward API 7 notices if it implements `notice`.
 7. Expose `nxp.input` / `nxp.capture` from a native host adapter, then test a hold
    across plugin init failure, shutdown and a second plugin's request. The ABI,
    host-side ownership rule and capture queue are tested (`host_input_ownership`,
@@ -402,6 +408,9 @@ Steam Deck and Proton were not tested.
    `nxp_input_host_test` and `nxp_no_optional_host_test`); the EmblemWeave development runtime answers both names
    through `nxmod::interfaces()`, but no run has held input or captured a frame in
    gameplay, so no gameplay claim is made for them.
+8. Rebuild `Trinity.dll` on Windows from the updated Trinity source (this machine
+   has no Windows SDK/compiler) so the bundled Windows payload also carries API 7
+   notice forwarding; the checked-in DLL is the legacy 0.3.0 build.
 
 ## 8. Reporting rule
 

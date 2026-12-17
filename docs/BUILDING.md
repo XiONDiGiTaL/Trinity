@@ -55,6 +55,7 @@ build-linux/libTrinityRegistryProvider.so
 build-linux/libTrinityRegistryConsumer.so
 build-linux/trinity-compat
 build-linux/libtrinity_win32_compat.a
+build-linux/libNxpNoticeDemo.so
 build-linux/ports/port_one_tend.so ... port_level_up_reroll.so
 build-linux/nxp_host_test
 build-linux/nxmod_adapter_test
@@ -86,7 +87,7 @@ python -m unittest discover -s Trinity/tests -p "test_*.py"
 
 The source tree has `plugin.json` but not the built DLLs beside it, so the validator runs with `--allow-missing-entry` for the metadata check. Run it without that flag against an extracted release to verify the entry files are present.
 
-The C++ host harness loads the plugin, supplies an NXP host with the service interfaces the test implements, checks discovery and panel registration (including the registry section), exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. The `registry_state_machine` test covers the registry API directly. The `registry_cross_module` test loads `Trinity`, a separate provider module and a separate consumer module, then exercises missing-Trinity retry, early registration, lookup, size/version validation, rejection and withdrawal. Four compatibility-adapter cases run against simulated `NxModApi` 3, 4, 5 and 6 tables; the v6 case checks native registry forwarding. Windows and Linux run the same cases plus the Linux-only `registry_client_cache`; [COMPATIBILITY.md](COMPATIBILITY.md) section 2c lists the registered set.
+The C++ host harness loads the plugin, supplies an NXP host with the service interfaces the test implements, checks discovery and panel registration (including the registry section), exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. `notice_demo_host_test` checks notice delivery for all levels and the background worker through a real `nxp.notice` table; `notice_demo_fallback_host_test` checks that a host without the interface is logged instead. The `registry_state_machine` test covers the registry API directly. The `registry_cross_module` test loads `Trinity`, a separate provider module and a separate consumer module, then exercises missing-Trinity retry, early registration, lookup, size/version validation, rejection and withdrawal. Five compatibility-adapter cases run against simulated `NxModApi` 3, 4, 5, 6 and 7 tables; the v6 case checks native registry forwarding and the v7 case checks `notice` forwarding and capability absence when unavailable. Windows and Linux run the same cases plus the Linux-only `registry_client_cache`; [COMPATIBILITY.md](COMPATIBILITY.md) section 2c lists the registered set.
 
 The registry compatibility adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`; Trinity Core and the consumer example define it. This avoids colliding with a plugin that already exports its own `nxmod_early`.
 

@@ -141,14 +141,20 @@ present on this machine.
 
 No Windows DLL was executed, converted, or loaded by the native Linux runtime. All eight Linux ports were compiled,
 `dlopen`ed, symbol-resolved and entered with a synthetic NxModApi v6 table via `port_harness`; that is not proof of
-in-game behavior.
+in-game behavior. On 17 December 2026 EmblemWeave's runtime loader test also staged each of the eight ports one at a
+time through the real `dlopen` loader path (`NXRT_TEST_REAL_PORT`): each loaded and was recorded as loaded/waiting with
+no error in `fefw.mods.json`, then cleaned up. The rebuilt `libTrinity.so` (NxModApi 7 notice support) loaded through
+the same test path. That proves detection, packaging path and loading; it does not run `nxmod_init` in a game.
 
 ## 8. Testing and dependencies
 
 Trinity CTest covers `compat_analysis` (synthetic PE32/PE32+, PE32+ shim/GUI/CLR/no-entry, truncated PE and ELF,
 synthetic ELF64 with section/symbol/compiler checks, host artifact selection for dual/DLL-only/wrong-arch/multi-platform
 plugin manifests including qualified `linux-x64` entries and Linux arm64 refusal), `win32_compat_shim`,
-`port_loader_harness` (all eight ports plus the Level-Up Reroll `.sites` file), and four upstream logic tests. Python
+`port_loader_harness` (all eight ports plus the Level-Up Reroll `.sites` file), `notice_demo_host_test` /
+`notice_demo_fallback_host_test`, `nxmod_adapter_api3`–`api7`, and four upstream logic tests. The full suite passed
+27/27 on Linux x64 on 2026-12-17. Notice rendering on Linux is covered by EmblemWeave's headless overlay frame test;
+live gameplay and Windows builds remain unverified here. Python
 tests cover the manifest validator. EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input`
 snapshot readers; setting `NXRT_TEST_REAL_PORT` additionally stages the real One Tend port through the runtime's
 `mods_dll` loader path. Linux release packaging builds `trinity-compat` statically so it runs without a matching

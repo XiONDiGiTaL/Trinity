@@ -189,9 +189,11 @@ rather than with its provider string. Every other provider is refused there with
 | A plugin manifest with the wrong ABI is refused with the range | C, R | `tests/compat_test.cpp` |
 | A link out of the package is skipped and reported | C, R | `tests/compat_test.cpp` |
 | Real GameBanana packages classify as expected | C, R | `trinity-compat analyze` on the extracted `Bigger Bonuses` ZIP, the installed `birb` code mod and the installed `Gift Helper (Lichii)` PCHTXT patch |
-| Synthetic PE32/PE32+ and ELF64 inspection, dependency classification, host artifact selection and refusals | C, R | `tests/compat_test.cpp`; 23/23 CTest cases pass on Arch Linux x64 |
+| Synthetic PE32/PE32+ and ELF64 inspection, dependency classification, host artifact selection and refusals | C, R | `tests/compat_test.cpp`; 27/27 CTest cases pass on Arch Linux x64 on 2026-12-17 |
 | Eight real mod DLLs inspected without execution | C, R | `trinity-compat inspect` in `docs/LINUX-CODE-MODS.md` section 7 |
-| Eight Linux source ports compiled, loaded and entered with a synthetic host | C, L, I | `port_loader_harness`; no game data, so not gameplay-verified |
+| Eight Linux source ports compiled, loaded and entered with a synthetic host | C, L, I | `port_loader_harness`; also loaded through EmblemWeave's runtime loader test one by one (loaded/waiting, no error) on 2026-12-17; no game data, so not gameplay-verified |
+| Linux Trinity Core build carries NxModApi 7 notice forwarding and plugin notice test button | C, R | `ctest` 27/27; `nxmod_adapter_api7`, `notice_demo_host_test`, `notice_demo_fallback_host_test`; rebuilt `libTrinity.so` copied to EmblemWeave assets |
+| Windows Trinity build | N | Not built on the audit machine (no Windows SDK/compiler); checked-in DLL is legacy 0.3.0 |
 | EmblemWeave shows the same answer | C, R | `EmblemWeave --compat PATH` on the same three folders |
 | Windows build | N | Not built here |
 | A package documented as fefw-recomp compatible, end to end | N | The patch build id matches the host build, but no build was run |
