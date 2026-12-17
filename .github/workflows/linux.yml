@@ -49,5 +49,5 @@ jobs:
           python3 -m unittest discover -s tests -p "test_*.py"
       - name: Build the static compatibility tool
         run: |
-          g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp tools/compat/main.cpp -o trinity-compat
+          g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp src/compat/graphics.cpp tools/compat/main.cpp -o trinity-compat
           ./trinity-compat inspect build-linux/ports/port_one_tend.so
