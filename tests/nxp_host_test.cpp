@@ -13,11 +13,14 @@
 #include <dlfcn.h>
 #endif
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "nxp/nxp.h"
@@ -56,10 +59,11 @@ struct MockState {
     bool toggle_slider = false;
     bool press_reset = false;
     // optional nxp.input / nxp.capture stubs (mode nxpinputtest)
-    bool input_stub = false, capture_stub = false;
+    bool input_stub = false, capture_stub = false, notice_stub = false;
     int hold_calls = 0, release_calls = 0, capture_requests = 0;
     std::string hold_id, capture_path;
     uint32_t capture_id = 7;
+    std::vector<std::pair<int, std::string>> notices;
 } g;
 
 void host_log(const NxpHostApi*, int level, const char* message) {
@@ -171,6 +175,8 @@ int capture_status(uint32_t id);
 
 NxpInputApi g_input = {sizeof(NxpInputApi), 1, &input_hold, &input_release, nullptr, nullptr, nullptr};
 NxpCaptureApi g_capture = {sizeof(NxpCaptureApi), 1, &capture_request, &capture_status};
+void notice_post(int level, const char* text) { g.notices.emplace_back(level, text ? text : ""); }
+NxpNoticeApi g_notice = {sizeof(NxpNoticeApi), 1, &notice_post};
 
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
     if (!name || version > 1) return nullptr;
@@ -180,6 +186,7 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
     if (std::strcmp(name, NXP_INTERFACE_FRAME) == 0) return &g_frame;
     if (g.input_stub && std::strcmp(name, NXP_INTERFACE_INPUT) == 0) return &g_input;
     if (g.capture_stub && std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0) return &g_capture;
+    if (g.notice_stub && std::strcmp(name, NXP_INTERFACE_NOTICE) == 0) return &g_notice;
     return nullptr;
 }
 
@@ -204,6 +211,7 @@ uint32_t capture_request(const char* path) {
 }
 
 int capture_status(uint32_t id) { return id == g.capture_id ? NXP_CAPTURE_WRITTEN : NXP_CAPTURE_UNKNOWN; }
+
 
 bool contains(const std::string& haystack, const char* needle) {
     return haystack.find(needle) != std::string::npos;
@@ -241,7 +249,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string mode = argc == 3 ? argv[2] : "trinity";
-    if (mode != "trinity" && mode != "demo" && mode != "nxpinputtest" && mode != "nxpinputnone") {
+    if (mode != "trinity" && mode != "demo" && mode != "nxpinputtest" && mode != "nxpinputnone" && mode != "notice" &&
+        mode != "noticenone") {
         std::fprintf(stderr, "unknown mode: %s\n", mode.c_str());
         return 2;
     }
@@ -285,6 +294,10 @@ int main(int argc, char** argv) {
         g.input_stub = g.capture_stub = true;
         host.capabilities |= NXP_CAP_INPUT | NXP_CAP_CAPTURE;
     }
+    if (mode == "notice") {
+        g.notice_stub = true;
+        host.capabilities |= NXP_CAP_NOTICE;
+    }
     host.log = &host_log;
     host.get_interface = &host_get_interface;
 
@@ -292,6 +305,31 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "init failed\n");
         close_module(module);
         return 1;
+    }
+    if (mode == "notice" || mode == "noticenone") {
+        if (mode == "notice") {
+            // The demo's worker finishes in about 200 ms and then posts a warning.
+            for (int i = 0; i < 120 && g.notices.size() < 3; ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        desc->shutdown();
+        bool ok = true;
+        if (mode == "notice") {
+            ok = g.notices.size() == 3 && g.notices[0].first == NXP_LOG_INFO && g.notices[0].second == "Notice demo ready" &&
+                 g.notices[1].first == NXP_NOTICE_SUCCESS && g.notices[2].first == NXP_LOG_WARN &&
+                 g.notices[2].second == "Notice demo: background check finished";
+            std::printf("    notices %zu\n", g.notices.size());
+        } else {
+            ok = g.notices.empty() && any_log_contains("log fallback");
+        }
+        close_module(module);
+        if (!ok) {
+            std::fprintf(stderr, "notice demo did not use the expected host path (%s)\n", mode.c_str());
+            return 1;
+        }
+        std::printf("PASS: nxp.notice %s\n", mode == "notice" ? "receives info, success and a background warning" :
+                                                     "falls back to the log without advertising support");
+        return 0;
     }
     if (!g.panel || g.panel_adds != 1 || !g.frame) {
         std::fprintf(stderr, "discovery, panel or frame registration failed\n");

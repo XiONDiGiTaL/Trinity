@@ -24,6 +24,7 @@ const NxpUiApi* g_ui = nullptr;
 const NxpSettingsApi* g_settings = nullptr;
 const NxpFrameApi* g_frame = nullptr;
 const NxpFileApi* g_files = nullptr;
+const NxpNoticeApi* g_notice = nullptr;
 
 int g_enabled = 1;
 int g_prefix_guard = 1;
@@ -268,6 +269,15 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
 
     if (ui->button("Check prefixes##trinity")) check_prefixes();
     ui->same_line();
+    if (ui->button("Test notice##trinity")) {
+        if (g_notice && g_notice->post) {
+            g_notice->post(NXP_LOG_INFO, "Trinity Core: host-rendered notices are available.");
+            log_line(NXP_LOG_INFO, "test notice posted");
+        } else {
+            log_line(NXP_LOG_WARN, "test notice requested, but this host has no nxp.notice");
+        }
+    }
+    ui->same_line();
     if (ui->button("Reset##trinity")) {
         g_enabled = 1;
         g_prefix_guard = 1;
@@ -287,6 +297,7 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
     if (!g_settings) ui->text_disabled("This host has no settings interface; changes are not persisted.");
     if (!g_frame) ui->text_disabled("This host has no frame interface; no per-frame work is running.");
     if (!g_files) ui->text_disabled("This host has no plugin-scoped file interface.");
+    if (!g_notice) ui->text_disabled("This host has no nxp.notice interface; notices fall back to the log.");
 }
 
 // The core's own services are available as soon as the module is loaded, the
@@ -330,6 +341,8 @@ int plugin_init(const NxpHostApi* host) {
     if (g_files && (g_files->version < 1 || g_files->size < NXP_FILE_API_V1_SIZE)) g_files = nullptr;
     g_frame = static_cast<const NxpFrameApi*>(nxp_get_interface(host, NXP_INTERFACE_FRAME, 1));
     if (g_frame && (g_frame->version < 1 || g_frame->size < NXP_FRAME_API_V1_SIZE)) g_frame = nullptr;
+    g_notice = static_cast<const NxpNoticeApi*>(nxp_get_interface(host, NXP_INTERFACE_NOTICE, 1));
+    if (g_notice && (g_notice->version < 1 || g_notice->size < NXP_NOTICE_API_V1_SIZE || !g_notice->post)) g_notice = nullptr;
 
     choose_host();
     load_settings();
@@ -341,6 +354,9 @@ int plugin_init(const NxpHostApi* host) {
                   host->host_version ? host->host_version : "?", g_host_prefix, host->capabilities);
     log_line(NXP_LOG_INFO, line);
     if (host->plugin_dir) logf_line(NXP_LOG_DEBUG, "plugin directory: %s", host->plugin_dir);
+    log_line(g_notice ? NXP_LOG_INFO : NXP_LOG_WARN,
+             g_notice ? "nxp.notice available: host-rendered player notices enabled"
+                      : "nxp.notice unavailable: notices fall back to the log");
 
     check_prefixes();
 

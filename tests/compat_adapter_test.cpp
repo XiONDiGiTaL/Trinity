@@ -54,6 +54,22 @@ int fake_write(const char* path, const void* data, uint64_t size) {
 
 int g_native_registry = 0;
 int g_native_input = 0;
+int g_notice_calls = 0;
+int g_notice_level = -1;
+std::string g_notice_text;
+
+void fake_notice(const NxModApi*, int level, const char* text) {
+    ++g_notice_calls;
+    g_notice_level = level;
+    g_notice_text = text ? text : "";
+}
+
+NxpNoticeApi g_native_notice{};
+void fake_native_notice_post(int level, const char* text) {
+    ++g_notice_calls;
+    g_notice_level = level;
+    g_notice_text = std::string("native:") + (text ? text : "");
+}
 
 const void* fake_get_interface(const NxModApi*, const char* name, uint32_t version) {
     if (name && std::strcmp(name, TRINITY_REGISTRY_INTERFACE) == 0 && version <= 1) {
@@ -61,6 +77,10 @@ const void* fake_get_interface(const NxModApi*, const char* name, uint32_t versi
     }
     // A native host that implements nxp.input (the EmblemWeave runtime does).
     if (name && std::strcmp(name, NXP_INTERFACE_INPUT) == 0 && version <= 1) return &g_native_input;
+    // A v6 host with a native nxp.notice but no NxModApi v7 notice: the
+    // adapter forwards to the native table. A v7 host gets the adapter table
+    // so attribution goes through its per-mod notice function instead.
+    if (name && std::strcmp(name, NXP_INTERFACE_NOTICE) == 0 && version <= 1) return &g_native_notice;
     return nullptr;
 }
 
@@ -90,6 +110,10 @@ bool run_version(uint32_t version) {
     g_frame_fn = nullptr;
     g_frame_user = nullptr;
     probe_reset();
+    g_notice_calls = 0;
+    g_notice_level = -1;
+    g_notice_text.clear();
+    g_native_notice = {sizeof(NxpNoticeApi), 1, &fake_native_notice_post};
 
     NxModApi api{};
     api.version = version;
@@ -104,6 +128,9 @@ bool run_version(uint32_t version) {
         api.panel_visible = &fake_panel_visible;
     }
     if (version >= 6) api.get_interface = &fake_get_interface;
+#if defined(NXMOD_API_VERSION) && (NXMOD_API_VERSION >= 7)
+    if (version >= 7) api.notice = &fake_notice;
+#endif
 
     constexpr const char* kModDir = "C:/trinity-test/probe";
     if (!check(nxmod_init(&api, kModDir) == 0, "nxmod_init should succeed")) return false;
@@ -146,6 +173,32 @@ bool run_version(uint32_t version) {
         if (!check((host->capabilities & NXP_CAP_CAPTURE) == 0, "no capture capability without a native capture")) return false;
     } else if (!check(host->get_interface(host, NXP_INTERFACE_INPUT, 1) == nullptr,
                       "nxp.input is absent below v6, not faked")) {
+        return false;
+    }
+    if (version >= 7) {
+#if defined(NXMOD_API_VERSION) && (NXMOD_API_VERSION >= 7)
+        const auto* notice = static_cast<const NxpNoticeApi*>(host->get_interface(host, NXP_INTERFACE_NOTICE, 1));
+        if (!check(notice != nullptr && notice != &g_native_notice && notice->size >= NXP_NOTICE_API_V1_SIZE &&
+                       notice->version == 1 && notice->post != nullptr,
+                   "a v7 host gets the adapter nxp.notice table for attribution")) return false;
+        if (!check((host->capabilities & NXP_CAP_NOTICE) != 0, "the notice capability follows the v7 table")) return false;
+        notice->post(NXP_LOG_ERROR, "adapter error");
+        if (!check(g_notice_calls == 1 && g_notice_level == NXP_LOG_ERROR && g_notice_text == "adapter error",
+                   "nxp.notice forwards to NxModApi v7 notice with the level and text")) return false;
+        notice->post(NXP_NOTICE_SUCCESS, nullptr);   // null text is ignored, not a crash
+        if (!check(g_notice_calls == 1, "a null notice text is ignored")) return false;
+#endif
+    } else if (version == 6) {
+        const auto* notice = static_cast<const NxpNoticeApi*>(host->get_interface(host, NXP_INTERFACE_NOTICE, 1));
+        if (!check(notice == &g_native_notice,
+                   "a v6 host with native nxp.notice is forwarded, not replaced")) return false;
+        if (!check((host->capabilities & NXP_CAP_NOTICE) != 0, "native notice advertises the capability")) return false;
+        notice->post(NXP_LOG_WARN, "native warning");
+        if (!check(g_notice_calls == 1 && g_notice_level == NXP_LOG_WARN && g_notice_text == "native:native warning",
+                   "native nxp.notice receives the call")) return false;
+    } else if (!check(host->get_interface(host, NXP_INTERFACE_NOTICE, 1) == nullptr &&
+                          (host->capabilities & NXP_CAP_NOTICE) == 0,
+                      "nxp.notice is absent on hosts without notice support, not faked")) {
         return false;
     }
     if (!check(host->host_version == std::string("nxmod-api-") + std::to_string(version), "host version should name the NXMod API")) return false;
@@ -197,7 +250,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     const uint32_t version = static_cast<uint32_t>(std::atoi(argv[1]));
-    if (version < 3 || version > 6) return 2;
+    if (version < 3 || version > 7) return 2;
     if (!run_version(version)) return 1;
     std::printf("PASS: NXMod API %u adapter mapping\n", version);
     return 0;

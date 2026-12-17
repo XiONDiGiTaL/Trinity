@@ -17,6 +17,8 @@ static_assert(NXP_INPUT_API_V1_CORE_SIZE == offsetof(NxpInputApi, release) + siz
 static_assert(NXP_INPUT_API_V1_SIZE == sizeof(NxpInputApi), "nxp.input v1 size covers every member");
 static_assert(NXP_CAPTURE_API_V1_SIZE == sizeof(NxpCaptureApi), "nxp.capture v1 size covers every member");
 static_assert(NXP_RENDER_API_V1_SIZE == sizeof(NxpRenderApi), "nxp.render v1 size covers every member");
+static_assert(NXP_NOTICE_API_V1_SIZE == sizeof(NxpNoticeApi), "nxp.notice v1 size covers every member");
+static_assert(offsetof(NxpNoticeApi, post) == 8, "nxp.notice post follows size and version");
 static_assert(NXP_RENDER_FRAME_INFO_V1_SIZE == sizeof(NxpRenderFrameInfo), "the frame info is exactly the reported size");
 static_assert(NXP_RENDER_GRADE_V1_SIZE == offsetof(NxpRenderGrade, gamma),
               "the original grade ends after highlights");
@@ -42,6 +44,8 @@ static_assert((NXP_CAP_CAPTURE & (NXP_CAP_INPUT | NXP_CAP_GAME_LANGUAGE)) == 0, 
 static_assert((NXP_CAP_GAME_LANGUAGE & NXP_CAP_CAPTURE) == 0, "NXP_CAP_GAME_LANGUAGE is a new bit");
 static_assert((NXP_CAP_RENDER & (NXP_CAP_INPUT | NXP_CAP_CAPTURE | NXP_CAP_GAME_LANGUAGE)) == 0,
               "NXP_CAP_RENDER is a new bit");
+static_assert((NXP_CAP_NOTICE & (NXP_CAP_INPUT | NXP_CAP_CAPTURE | NXP_CAP_GAME_LANGUAGE | NXP_CAP_RENDER)) == 0,
+              "NXP_CAP_NOTICE is a new bit");
 static_assert((NXP_RENDER_CAP_GRADE & (NXP_RENDER_CAP_PICTURE | NXP_RENDER_CAP_DEPTH | NXP_RENDER_CAP_DEPTH_OF_FIELD)) == 0,
               "each render capability is its own bit");
 
@@ -72,6 +76,12 @@ int main() {
     capture.version = 1;
     expect(capture.request_png == nullptr && capture.status == nullptr, "a zeroed capture table has no functions");
     expect(std::strcmp(NXP_INTERFACE_RENDER, "nxp.render") == 0, "the render interface keeps its documented name");
+    expect(std::strcmp(NXP_INTERFACE_NOTICE, "nxp.notice") == 0, "the notice interface keeps its documented name");
+    NxpNoticeApi notice{};
+    notice.size = sizeof(notice);
+    notice.version = 1;
+    expect(notice.post == nullptr && NXP_NOTICE_SUCCESS == 4 && NXP_NOTICE_API_V1_SIZE == sizeof(NxpNoticeApi),
+           "a zeroed notice table has no functions and its size is exact");
     NxpRenderApi render{};
     render.size = static_cast<uint32_t>(NXP_RENDER_API_V1_SIZE);
     render.version = 1;

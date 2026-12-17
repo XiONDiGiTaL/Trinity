@@ -51,6 +51,7 @@ bool g_capture_available = false;
 bool g_settings_available = false;
 bool g_files_available = false;
 bool g_frame_available = false;
+bool g_notice_available = false;
 bool g_initialized = false;
 
 std::mutex g_settings_mu;
@@ -292,11 +293,49 @@ int frame_on_frame(NxpFrameFn fn, void* user) {
     return 1;
 }
 
+// NxModApi v7 notice: the adapter forwards to the per-mod table so the host
+// attributes the notice to this mod. Older hosts that implement nxp.notice
+// natively are forwarded to directly; hosts with neither do not advertise the
+// capability and get_interface answers NULL.
+bool native_notice_available() {
+#if defined(NXMOD_API_VERSION) && (NXMOD_API_VERSION >= 7)
+    if (g_api && g_api->version >= 7 && g_api->size >= offsetof(NxModApi, notice) + sizeof(g_api->notice) && g_api->notice)
+        return true;
+#endif
+    return false;
+}
+
+const void* native_get_interface(const char* name, uint32_t version) {
+    if (g_api && g_api->version >= 6 && g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface) &&
+        g_api->get_interface)
+        return g_api->get_interface(g_api, name, version);
+    return nullptr;
+}
+
+void notice_post(int level, const char* text) {
+    if (!text) return;
+#if defined(NXMOD_API_VERSION) && (NXMOD_API_VERSION >= 7)
+    if (native_notice_available()) {
+        g_api->notice(g_api, level, text);
+        return;
+    }
+#endif
+    if (const void* raw = native_get_interface(NXP_INTERFACE_NOTICE, 1)) {
+        const auto* native = static_cast<const NxpNoticeApi*>(raw);
+        if (native->size >= NXP_NOTICE_API_V1_SIZE && native->version >= 1 && native->post) {
+            native->post(level, text);
+            return;
+        }
+    }
+    host_log(nullptr, NXP_LOG_WARN, "this host has no on-screen notification interface; notice not shown");
+}
+
 NxpUiApi g_ui{};
 NxpSettingsApi g_settings_api{};
 NxpFileApi g_files_api{};
 NxpFrameApi g_frame_api{};
 NxpHostInfoApi g_host_info{};
+NxpNoticeApi g_notice_api{};
 
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
     if (!name) return nullptr;
@@ -318,6 +357,13 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
     if (std::strcmp(name, NXP_INTERFACE_INPUT) == 0 || std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0) {
         if (g_api && g_api->version >= 6 && g_api->get_interface) return g_api->get_interface(g_api, name, version);
         return nullptr;
+    }
+    if (std::strcmp(name, NXP_INTERFACE_NOTICE) == 0) {
+        if (version > 1) return nullptr;
+        if (native_notice_available()) return &g_notice_api;
+        // A host with a native nxp.notice table but no NxModApi v7 notice:
+        // forward so the plugin still gets the host's notification styling.
+        return native_get_interface(NXP_INTERFACE_NOTICE, version);
     }
     if (version > 1) return nullptr;
     if (std::strcmp(name, NXP_INTERFACE_HOST) == 0) return &g_host_info;
@@ -358,6 +404,9 @@ void build_host(NxpHostApi* host) {
         g_input_available = g_api->get_interface(g_api, NXP_INTERFACE_INPUT, 1) != nullptr;
         g_capture_available = g_api->get_interface(g_api, NXP_INTERFACE_CAPTURE, 1) != nullptr;
     }
+    g_notice_available = native_notice_available() || native_get_interface(NXP_INTERFACE_NOTICE, 1) != nullptr;
+    g_notice_api = {sizeof(NxpNoticeApi), 1, &notice_post};
+    if (g_notice_available) host->capabilities |= NXP_CAP_NOTICE;
     if (g_input_available) host->capabilities |= NXP_CAP_INPUT;
     if (g_capture_available) host->capabilities |= NXP_CAP_CAPTURE;
     if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS;

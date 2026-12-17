@@ -44,6 +44,7 @@ extern "C" {
 #define NXP_INTERFACE_INPUT "nxp.input"
 #define NXP_INTERFACE_CAPTURE "nxp.capture"
 #define NXP_INTERFACE_RENDER "nxp.render"
+#define NXP_INTERFACE_NOTICE "nxp.notice"
 
 #define NXP_PLUGIN_ENTRY "nxp_get_plugin"
 
@@ -84,6 +85,9 @@ extern "C" {
  * Advisory; get_interface("nxp.render") is authoritative, and a host may serve
  * only some of the effects the interface names. */
 #define NXP_CAP_RENDER (1u << 12)
+/* Appended: the host renders player-facing notifications through nxp.notice.
+ * Advisory; get_interface("nxp.notice") is authoritative. */
+#define NXP_CAP_NOTICE (1u << 13)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -91,6 +95,10 @@ typedef enum NxpLogLevel {
     NXP_LOG_INFO = 2,
     NXP_LOG_DEBUG = 3
 } NxpLogLevel;
+
+/* Optional success style for NxpNoticeApi::post, alongside NxpLogLevel.
+ * Unknown levels are shown as information by a host. */
+#define NXP_NOTICE_SUCCESS 4
 
 typedef struct NxpHostApi NxpHostApi;
 typedef struct NxpUiCanvas NxpUiCanvas;
@@ -289,6 +297,39 @@ typedef struct NxpCaptureApi {
 } NxpCaptureApi;
 
 #define NXP_CAPTURE_API_V1_SIZE (offsetof(NxpCaptureApi, status) + sizeof(int (*)(uint32_t)))
+
+/* ---- nxp.notice, version 1 ---------------------------------------------- */
+
+/* Host-owned, non-interactive player notifications. A plugin submits text;
+ * the host owns rendering, placement, styling, animation, timing, queueing,
+ * expiry and duplicate handling. The notice is drawn in the game overlay, not
+ * in a separate window, so it does not rely on always-on-top or desktop
+ * compositing and can appear over borderless or exclusive fullscreen where the
+ * host's presentation architecture supports it.
+ *
+ * `level` is an NxpLogLevel value (NXP_LOG_ERROR, NXP_LOG_WARN, NXP_LOG_INFO,
+ * NXP_LOG_DEBUG), or NXP_NOTICE_SUCCESS for a positive result. Logging and
+ * notices are separate: a plugin may log detailed diagnostics without showing
+ * them to the player.
+ *
+ * Thread safety: post() may be called from any thread, including background
+ * workers. The host copies and sanitises the UTF-8 text before post() returns,
+ * so the caller may reuse or free the buffer at once. A NULL text is ignored.
+ * Rendering happens later on the host's presentation thread, never on the
+ * calling thread and never from the mod. Calls during host shutdown are safe
+ * and may be discarded. Hosts may cap text length and line count, coalesce
+ * identical notices, prioritise errors and drop excess notices; a plugin must
+ * not use notifications for logging loops.
+ *
+ * A plugin must check that get_interface("nxp.notice", 1) is non-NULL before
+ * using this table, and fall back to host->log() when the capability is absent. */
+typedef struct NxpNoticeApi {
+    uint32_t size;
+    uint32_t version;
+    void (*post)(int level, const char* text);
+} NxpNoticeApi;
+
+#define NXP_NOTICE_API_V1_SIZE (offsetof(NxpNoticeApi, post) + sizeof(void (*)(int, const char*)))
 
 /* ---- nxp.render, version 1 ---------------------------------------------- */
 

@@ -104,6 +104,22 @@ if(TRINITY_BUILD_DEMO)
         set_target_properties(nxp_input_test PROPERTIES PREFIX "lib")
     endif()
 
+    find_package(Threads REQUIRED)
+    add_library(notice_demo SHARED
+        examples/notice_demo/notice_demo.cpp
+        src/registry_client.cpp
+        hosts/compat/nxmod_adapter.cpp)
+    target_include_directories(notice_demo PRIVATE ${TRINITY_HOST_INCLUDES})
+    target_compile_definitions(notice_demo PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(notice_demo PRIVATE Threads::Threads)
+    set_target_properties(notice_demo PROPERTIES
+        OUTPUT_NAME "NxpNoticeDemo")
+    if(WIN32)
+        set_target_properties(notice_demo PROPERTIES PREFIX "")
+    else()
+        set_target_properties(notice_demo PROPERTIES PREFIX "lib")
+    endif()
+
     add_library(nxp_demo SHARED
         examples/hello_panel/hello_panel.cpp
         src/registry_client.cpp
@@ -172,7 +188,7 @@ if(TRINITY_BUILD_TESTS)
     add_executable(nxp_host_test tests/nxp_host_test.cpp)
     target_include_directories(nxp_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_compile_definitions(nxp_host_test PRIVATE _CRT_SECURE_NO_WARNINGS)
-    target_link_libraries(nxp_host_test PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(nxp_host_test PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
 
     add_test(NAME trinity_core_host_test
         COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" trinity)
@@ -193,6 +209,10 @@ if(TRINITY_BUILD_TESTS)
             COMMAND nxp_host_test "$<TARGET_FILE:nxp_input_test>" nxpinputtest)
         add_test(NAME nxp_no_optional_host_test
             COMMAND nxp_host_test "$<TARGET_FILE:nxp_input_test>" nxpinputnone)
+        add_test(NAME notice_demo_host_test
+            COMMAND nxp_host_test "$<TARGET_FILE:notice_demo>" notice)
+        add_test(NAME notice_demo_fallback_host_test
+            COMMAND nxp_host_test "$<TARGET_FILE:notice_demo>" noticenone)
     endif()
 
     # Linux discovery uses dlopen(RTLD_NOLOAD); this test interposes dlopen to
@@ -222,6 +242,7 @@ if(TRINITY_BUILD_TESTS)
     add_test(NAME nxmod_adapter_api4 COMMAND nxmod_adapter_test 4)
     add_test(NAME nxmod_adapter_api5 COMMAND nxmod_adapter_test 5)
     add_test(NAME nxmod_adapter_api6 COMMAND nxmod_adapter_test 6)
+    add_test(NAME nxmod_adapter_api7 COMMAND nxmod_adapter_test 7)
 endif()
 
 # ---- ModWeave: host-side asset composition ----------------------------------------------------------------------------
