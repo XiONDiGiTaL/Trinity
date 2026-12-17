@@ -70,7 +70,7 @@ build-linux/port_harness
 The Linux output is an ELF64 x86-64 shared object. `readelf -h`, `nm -D` and `ldd` are part of the verification; a renamed Windows DLL is not a Linux build. When the EmblemWeave NxModApi headers are present, Linux builds also compile the POSIX Win32 shim and the eight source ports in `ports/` (see [`LINUX-CODE-MODS.md`](LINUX-CODE-MODS.md)). `TRINITY_BUILD_PORTS=OFF` skips them. The static `trinity-compat` tool can be built for an older-distribution launcher with:
 
 ```bash
-g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp tools/compat/main.cpp -o trinity-compat
+g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp src/compat/graphics.cpp tools/compat/main.cpp -o trinity-compat
 strip trinity-compat
 ```
 
