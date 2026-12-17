@@ -177,6 +177,39 @@ NxpInputApi g_input = {sizeof(NxpInputApi), 1, &input_hold, &input_release, null
 NxpCaptureApi g_capture = {sizeof(NxpCaptureApi), 1, &capture_request, &capture_status};
 void notice_post(int level, const char* text) { g.notices.emplace_back(level, text ? text : ""); }
 NxpNoticeApi g_notice = {sizeof(NxpNoticeApi), 1, &notice_post};
+uint32_t graphics_caps() { return NXP_GRAPHICS_CAP_POSTFX | NXP_GRAPHICS_CAP_HDR | NXP_GRAPHICS_CAP_FRAME_STATS; }
+int graphics_info(NxpGraphicsInfo* out) {
+    if (!out || out->version != 1 || out->size < NXP_GRAPHICS_INFO_V1_SIZE) return 0;
+    NxpGraphicsInfo info{};
+    info.size = sizeof(info);
+    info.version = 1;
+    info.capabilities = graphics_caps();
+    info.output = NXP_GRAPHICS_OUTPUT_SDR8;
+    info.width = 1920;
+    info.height = 1080;
+    info.flags = NXP_GRAPHICS_FLAG_POSTFX_ACTIVE;
+    std::snprintf(info.renderer, sizeof(info.renderer), "%s", "vulkan");
+    std::snprintf(info.upscaler, sizeof(info.upscaler), "%s", "fsr1");
+    std::snprintf(info.frame_generation, sizeof(info.frame_generation), "%s", "off");
+    std::snprintf(info.postfx_effect, sizeof(info.postfx_effect), "%s", "picture");
+    *out = info;
+    return 1;
+}
+int graphics_stats(NxpGraphicsStats* out) {
+    if (!out || out->version != 1 || out->size < NXP_GRAPHICS_STATS_V1_SIZE) return 0;
+    NxpGraphicsStats stats{};
+    stats.size = sizeof(stats);
+    stats.version = 1;
+    stats.valid = 1;
+    stats.frames = 1200;
+    stats.avg_ms = 16.667;
+    stats.max_ms = 18.0;
+    stats.fps = 60.0;
+    stats.low1_fps = 55.0;
+    *out = stats;
+    return 1;
+}
+NxpGraphicsApi g_graphics = {sizeof(NxpGraphicsApi), 1, &graphics_caps, &graphics_info, &graphics_stats};
 
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
     if (!name || version > 1) return nullptr;
@@ -187,6 +220,7 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
     if (g.input_stub && std::strcmp(name, NXP_INTERFACE_INPUT) == 0) return &g_input;
     if (g.capture_stub && std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0) return &g_capture;
     if (g.notice_stub && std::strcmp(name, NXP_INTERFACE_NOTICE) == 0) return &g_notice;
+    if (std::strcmp(name, NXP_INTERFACE_GRAPHICS) == 0) return &g_graphics;
     return nullptr;
 }
 
@@ -289,7 +323,7 @@ int main(int argc, char** argv) {
     host.host_version = "1.0";
     host.plugin_dir = ".";
     host.capabilities = NXP_CAP_HOST_INFO | NXP_CAP_LOG | NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS |
-                        NXP_CAP_SETTINGS | NXP_CAP_FILES | NXP_CAP_FRAME;
+                        NXP_CAP_SETTINGS | NXP_CAP_FILES | NXP_CAP_FRAME | NXP_CAP_GRAPHICS;
     if (mode == "nxpinputtest") {
         g.input_stub = g.capture_stub = true;
         host.capabilities |= NXP_CAP_INPUT | NXP_CAP_CAPTURE;
@@ -418,6 +452,12 @@ int main(int argc, char** argv) {
         if (!any_text_contains("Generation") ||
             !any_text_contains("No rejected registration attempts in this process.")) {
             std::fprintf(stderr, "the panel does not show registry generation/diagnostics\n");
+            close_module(module);
+            return 1;
+        }
+        if (!any_text_contains("Graphics capabilities") || !any_text_contains("1920x1080") ||
+            !any_text_contains("60.0 fps")) {
+            std::fprintf(stderr, "the panel does not show nxp.graphics state and frame timing\n");
             close_module(module);
             return 1;
         }

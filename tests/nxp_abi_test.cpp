@@ -35,6 +35,11 @@ static_assert(NXP_HOST_INFO_API_V1_LANGUAGE_SIZE > NXP_HOST_INFO_API_V1_SIZE,
               "game_language is append-only: the original size stays valid for older readers");
 static_assert(offsetof(NxpHostInfoApi, capabilities) + sizeof(uint32_t) == NXP_HOST_INFO_API_V1_SIZE,
               "the original host-info table still ends at capabilities");
+static_assert(NXP_GRAPHICS_API_V1_SIZE == sizeof(NxpGraphicsApi), "nxp.graphics v1 size covers every member");
+static_assert(NXP_GRAPHICS_INFO_V1_SIZE == sizeof(NxpGraphicsInfo), "nxp.graphics info size is exact");
+static_assert(NXP_GRAPHICS_STATS_V1_SIZE == sizeof(NxpGraphicsStats), "nxp.graphics stats size is exact");
+static_assert(offsetof(NxpGraphicsInfo, renderer) == 44, "nxp.graphics numeric fields lead the fixed strings");
+static_assert(offsetof(NxpGraphicsApi, stats) == 24, "nxp.graphics stats is the last entry");
 
 // Appended capability bits must not collide with the bits a plugin already knows.
 static_assert((NXP_CAP_INPUT & (NXP_CAP_HOST_INFO | NXP_CAP_LOG | NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS | NXP_CAP_SETTINGS |
@@ -48,6 +53,10 @@ static_assert((NXP_CAP_NOTICE & (NXP_CAP_INPUT | NXP_CAP_CAPTURE | NXP_CAP_GAME_
               "NXP_CAP_NOTICE is a new bit");
 static_assert((NXP_RENDER_CAP_GRADE & (NXP_RENDER_CAP_PICTURE | NXP_RENDER_CAP_DEPTH | NXP_RENDER_CAP_DEPTH_OF_FIELD)) == 0,
               "each render capability is its own bit");
+static_assert((NXP_CAP_GRAPHICS & (NXP_CAP_INPUT | NXP_CAP_CAPTURE | NXP_CAP_GAME_LANGUAGE | NXP_CAP_RENDER | NXP_CAP_NOTICE)) == 0,
+              "NXP_CAP_GRAPHICS is a new bit");
+static_assert((NXP_GRAPHICS_CAP_POSTFX & (NXP_GRAPHICS_CAP_SHARPEN | NXP_GRAPHICS_CAP_FRAMEGEN | NXP_GRAPHICS_CAP_HDR)) == 0,
+              "each graphics capability is its own bit");
 
 namespace {
 
@@ -77,6 +86,14 @@ int main() {
     expect(capture.request_png == nullptr && capture.status == nullptr, "a zeroed capture table has no functions");
     expect(std::strcmp(NXP_INTERFACE_RENDER, "nxp.render") == 0, "the render interface keeps its documented name");
     expect(std::strcmp(NXP_INTERFACE_NOTICE, "nxp.notice") == 0, "the notice interface keeps its documented name");
+    expect(std::strcmp(NXP_INTERFACE_GRAPHICS, "nxp.graphics") == 0, "the graphics interface keeps its documented name");
+    NxpGraphicsApi graphics{};
+    graphics.size = static_cast<uint32_t>(NXP_GRAPHICS_API_V1_SIZE);
+    graphics.version = 1;
+    expect(graphics.capabilities == nullptr && graphics.info == nullptr && graphics.stats == nullptr,
+           "a zeroed graphics table has no functions");
+    expect(sizeof(NxpGraphicsInfo) <= 160 && sizeof(NxpGraphicsStats) <= 64,
+           "the graphics structs stay small enough to copy per call");
     NxpNoticeApi notice{};
     notice.size = sizeof(notice);
     notice.version = 1;

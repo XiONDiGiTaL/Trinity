@@ -161,9 +161,10 @@ file list.
 
 ### 1.4 Reverse-engineering resources
 
-`X:\REA` contains Ghidra 12.1 PUBLIC. It was not used. Source, public headers,
-build scripts and issue #165 answered the questions needed for phase 0. No
-binary was patched, and no speculative binary finding is part of this report.
+A local Ghidra 12.1 PUBLIC installation was available. It was not used. Source,
+public headers, build scripts and issue #165 answered the questions needed for
+phase 0. No binary was patched, and no speculative binary finding is part of
+this report.
 
 Ghidra remains appropriate for specific unresolved questions:
 
@@ -1208,7 +1209,7 @@ Binary:
 
 - `fefw_rt.dll` hashes and strings for both packaged runtimes.
 - Installed and development EmblemWeave executables, sizes and dates.
-- `X:\REA` Ghidra 12.1 presence.
+- Local Ghidra 12.1 presence.
 
 ### 12.2 Changed
 

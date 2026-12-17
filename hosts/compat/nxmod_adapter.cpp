@@ -48,6 +48,8 @@ std::string g_host_version;
 bool g_ui_available = false;
 bool g_input_available = false;
 bool g_capture_available = false;
+bool g_render_available = false;
+bool g_graphics_available = false;
 bool g_settings_available = false;
 bool g_files_available = false;
 bool g_frame_available = false;
@@ -351,10 +353,12 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
         }
         return trinity_client_registry(version);
     }
-    // A native v6 host may implement nxp.input / nxp.capture itself (the
-    // EmblemWeave runtime does). Forward to it: the adapter has no input gate and
-    // no renderer, so it must not answer for those names on its own.
-    if (std::strcmp(name, NXP_INTERFACE_INPUT) == 0 || std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0) {
+    // A native v6 host may implement nxp.input / nxp.capture / nxp.render /
+    // nxp.graphics itself (the EmblemWeave runtime does). Forward to it: the
+    // adapter has no input gate and no renderer, so it must not answer for
+    // those names on its own.
+    if (std::strcmp(name, NXP_INTERFACE_INPUT) == 0 || std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0 ||
+        std::strcmp(name, NXP_INTERFACE_RENDER) == 0 || std::strcmp(name, NXP_INTERFACE_GRAPHICS) == 0) {
         if (g_api && g_api->version >= 6 && g_api->get_interface) return g_api->get_interface(g_api, name, version);
         return nullptr;
     }
@@ -404,11 +408,15 @@ void build_host(NxpHostApi* host) {
         g_input_available = g_api->get_interface(g_api, NXP_INTERFACE_INPUT, 1) != nullptr;
         g_capture_available = g_api->get_interface(g_api, NXP_INTERFACE_CAPTURE, 1) != nullptr;
     }
+    g_render_available = native_get_interface(NXP_INTERFACE_RENDER, 1) != nullptr;
+    g_graphics_available = native_get_interface(NXP_INTERFACE_GRAPHICS, 1) != nullptr;
     g_notice_available = native_notice_available() || native_get_interface(NXP_INTERFACE_NOTICE, 1) != nullptr;
     g_notice_api = {sizeof(NxpNoticeApi), 1, &notice_post};
     if (g_notice_available) host->capabilities |= NXP_CAP_NOTICE;
     if (g_input_available) host->capabilities |= NXP_CAP_INPUT;
     if (g_capture_available) host->capabilities |= NXP_CAP_CAPTURE;
+    if (g_render_available) host->capabilities |= NXP_CAP_RENDER;
+    if (g_graphics_available) host->capabilities |= NXP_CAP_GRAPHICS;
     if (g_ui_available) host->capabilities |= NXP_CAP_UI_PANEL | NXP_CAP_UI_WIDGETS;
     if (g_settings_available) host->capabilities |= NXP_CAP_SETTINGS;
     if (g_files_available) host->capabilities |= NXP_CAP_FILES;

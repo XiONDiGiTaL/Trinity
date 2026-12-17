@@ -2,7 +2,7 @@
 
 NXP is the versioned C ABI at the center of Trinity. It lets one plugin source target EmblemWeave, fefw-recomp and ObeliskChamber without making the three hosts share a UI toolkit or a launcher.
 
-NXP v1 is deliberately small. It covers host discovery, logging, a native panel, settings, plugin-scoped files, a frame callback and optional host-rendered player notices (`nxp.notice`, plus `nxp.input`, `nxp.capture`, `nxp.render` and game language where a host implements them). It does not expose game memory or gameplay hooks. Those remain host capabilities and a future optional interface.
+NXP v1 is deliberately small. It covers host discovery, logging, a native panel, settings, plugin-scoped files, a frame callback and optional host services (`nxp.notice`, `nxp.input`, `nxp.capture`, `nxp.render`, `nxp.graphics` and game language where a host implements them). It does not expose game memory, GPU handles or gameplay hooks. Those remain host capabilities and a future optional interface.
 
 The separate [`trinity.registry`](REGISTRY.md) service is the optional plugin-to-plugin interface registry. It is not another NXP host interface; plugins reach it through `host->get_interface(host, "trinity.registry", 1)` or the exported `trinity_get_interface` function.
 
@@ -373,6 +373,38 @@ The ABI layout is checked by `tests/nxp_abi_test.cpp`; a window run with a plugi
 recorded, so the effect is not claimed as working. The design rationale and what remains open are in
 [`RENDERING.md`](RENDERING.md) section 10.
 
+## 4.4 `nxp.graphics` (optional)
+
+```c
+typedef struct NxpGraphicsApi {
+    uint32_t size, version;
+    uint32_t (*capabilities)(void);
+    int (*info)(NxpGraphicsInfo* out);    /* 1 filled, 0 unavailable/invalid buffer */
+    int (*stats)(NxpGraphicsStats* out);  /* 1 filled, 0 invalid buffer */
+} NxpGraphicsApi;
+```
+
+Read-only graphics capability discovery, presentation state and frame timing. A plugin sets `out->size = sizeof(...)` and
+`out->version = 1`; the host rejects a null pointer, a smaller size or another version without changing the buffer. No
+image, device, queue, shader or frame handle crosses the table, and no call waits on the GPU.
+
+`capabilities()` and `NxpGraphicsInfo.capabilities` use `NXP_GRAPHICS_CAP_*`: post-processing, sharpening, spatial and
+temporal upscale selection, frame-generation state, HDR state, diagnostics and frame timing. `DEPTH_INFO`,
+`MOTION_VECTORS`, `PROFILES` and `GPU_METRICS` are reserved; no host currently sets them. `info()` returns the last
+requested/bound frame size when the host knows it, output mode (`NXP_GRAPHICS_OUTPUT_*`), active flags, HDR paper-white
+and peak nits, and fixed 24-byte NUL-terminated names for renderer, upscaler, frame generation and post-processing effect.
+Unknown numeric fields are 0 or the documented unknown constant; unknown strings are empty. `renderer` is `"vulkan"` when a renderer is bound and `"none"` before that; `frame_generation` is `"fsr3"` only when the FSR 3 mode and its switch are both set, otherwise `"off"`.
+
+`stats()` returns total presented frames and recent frame timing from the host's presentation history: `valid` is 1 when
+at least two intervals exist, with `avg_ms`, `max_ms`, `fps` and `low1_fps` (slowest 1 % of the window). `gpu_ms` is 0
+unless `NXP_GRAPHICS_CAP_GPU_METRICS` is set. Frame-generation flags report the configured state, not a guarantee that
+interpolated frames are produced.
+
+EmblemWeave's runtime serves `nxp.graphics` with post-processing, sharpening, upscale, frame-generation, HDR,
+diagnostics and frame-timing capabilities. `tests/test_mod_nxp.cpp` covers the runtime service, and `nxp_host_test`
+exercises Trinity Core's panel against a stub host. The wider architecture and limits are in
+[`GRAPHICS_COMPAT.md`](GRAPHICS_COMPAT.md).
+
 
 `nxp.nxmod` v1 is the host's existing `NxModApi`, not a new table. Its first two
 fields are `version` and `size` (the legacy order), so include
@@ -441,6 +473,7 @@ and images, and will be designed when a host provides them.
 | `NXP_CAP_GAME_LANGUAGE` | `nxp.host` carries the game's configured language |
 | `NXP_CAP_RENDER` | `nxp.render` can apply host-owned frame effects |
 | `NXP_CAP_NOTICE` | `nxp.notice` (and NxModApi 7 `notice`) can show host-rendered player notices |
+| `NXP_CAP_GRAPHICS` | `nxp.graphics` reports read-only graphics state and frame timing |
 
 `NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
 
@@ -462,6 +495,7 @@ A bit may be broader than a particular table version. Always check the table siz
 | `nxp.input` | `hold` / `release` any thread; the optional readers on the game thread while the caller holds input |
 | `nxp.capture` | `request_png` / `status` any thread; the write completes on a host thread |
 | `nxp.notice` | `post` any thread; the host copies text before returning and renders on its presenting thread |
+| `nxp.graphics` | `capabilities` / `info` / `stats` any thread; fixed-size copies only, no GPU wait |
 
 A panel callback must not block or mutate game state. Queue that work for `nxp.frame`. The panel thread may read and write plugin-local state.
 

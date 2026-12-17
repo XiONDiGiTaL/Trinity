@@ -25,6 +25,7 @@ const NxpSettingsApi* g_settings = nullptr;
 const NxpFrameApi* g_frame = nullptr;
 const NxpFileApi* g_files = nullptr;
 const NxpNoticeApi* g_notice = nullptr;
+const NxpGraphicsApi* g_graphics = nullptr;
 
 int g_enabled = 1;
 int g_prefix_guard = 1;
@@ -219,6 +220,47 @@ void draw_registry_panel(const NxpUiCanvas* ui) {
     }
 }
 
+void draw_graphics_panel(const NxpUiCanvas* ui) {
+    if (!g_graphics || !g_graphics->capabilities) {
+        ui->text_disabled("This host has no nxp.graphics interface.");
+        return;
+    }
+    const uint32_t caps = g_graphics->capabilities();
+    char line[320];
+    std::snprintf(line, sizeof(line), "Graphics capabilities 0x%08x", static_cast<unsigned>(caps));
+    ui->text(line);
+
+    NxpGraphicsInfo info{};
+    info.size = sizeof(info);
+    info.version = 1;
+    if (g_graphics->info && g_graphics->info(&info)) {
+        std::snprintf(line, sizeof(line), "%s  %s  %ux%u  output %u  effect %s",
+                      info.renderer[0] ? info.renderer : "?", info.upscaler[0] ? info.upscaler : "?",
+                      static_cast<unsigned>(info.width), static_cast<unsigned>(info.height),
+                      static_cast<unsigned>(info.output), info.postfx_effect[0] ? info.postfx_effect : "?");
+        ui->text(line);
+        std::snprintf(line, sizeof(line), "Frame generation: %s   Flags 0x%08x",
+                      info.frame_generation[0] ? info.frame_generation : "?", static_cast<unsigned>(info.flags));
+        ui->text_disabled(line);
+    } else {
+        ui->text_disabled("Graphics state is not available yet.");
+    }
+
+    NxpGraphicsStats stats{};
+    stats.size = sizeof(stats);
+    stats.version = 1;
+    if (g_graphics->stats && g_graphics->stats(&stats) && stats.valid) {
+        std::snprintf(line, sizeof(line), "%.1f fps   avg %.2f ms   worst %.2f ms   1%% low %.1f fps",
+                      stats.fps, stats.avg_ms, stats.max_ms, stats.low1_fps);
+        ui->text(line);
+        std::snprintf(line, sizeof(line), "Presented frames: %llu",
+                      static_cast<unsigned long long>(stats.frames));
+        ui->text_disabled(line);
+    } else {
+        ui->text_disabled("No frame timing samples yet.");
+    }
+}
+
 void draw_panel(const NxpUiCanvas* ui, void*) {
     if (!ui) return;
 
@@ -249,6 +291,9 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
 
     ui->separator("Plugin interface registry");
     draw_registry_panel(ui);
+
+    ui->separator("Graphics capabilities");
+    draw_graphics_panel(ui);
 
     ui->separator("Settings");
     int enabled = g_enabled;
@@ -343,6 +388,11 @@ int plugin_init(const NxpHostApi* host) {
     if (g_frame && (g_frame->version < 1 || g_frame->size < NXP_FRAME_API_V1_SIZE)) g_frame = nullptr;
     g_notice = static_cast<const NxpNoticeApi*>(nxp_get_interface(host, NXP_INTERFACE_NOTICE, 1));
     if (g_notice && (g_notice->version < 1 || g_notice->size < NXP_NOTICE_API_V1_SIZE || !g_notice->post)) g_notice = nullptr;
+    g_graphics = static_cast<const NxpGraphicsApi*>(nxp_get_interface(host, NXP_INTERFACE_GRAPHICS, 1));
+    if (g_graphics && (g_graphics->version < 1 || g_graphics->size < NXP_GRAPHICS_API_V1_SIZE || !g_graphics->capabilities ||
+                       !g_graphics->info || !g_graphics->stats)) {
+        g_graphics = nullptr;
+    }
 
     choose_host();
     load_settings();

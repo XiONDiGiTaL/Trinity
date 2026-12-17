@@ -54,6 +54,8 @@ int fake_write(const char* path, const void* data, uint64_t size) {
 
 int g_native_registry = 0;
 int g_native_input = 0;
+int g_native_render = 0;
+int g_native_graphics = 0;
 int g_notice_calls = 0;
 int g_notice_level = -1;
 std::string g_notice_text;
@@ -75,8 +77,11 @@ const void* fake_get_interface(const NxModApi*, const char* name, uint32_t versi
     if (name && std::strcmp(name, TRINITY_REGISTRY_INTERFACE) == 0 && version <= 1) {
         return &g_native_registry;
     }
-    // A native host that implements nxp.input (the EmblemWeave runtime does).
+    // A native host that implements nxp.input / nxp.render / nxp.graphics (the
+    // EmblemWeave runtime does).
     if (name && std::strcmp(name, NXP_INTERFACE_INPUT) == 0 && version <= 1) return &g_native_input;
+    if (name && std::strcmp(name, NXP_INTERFACE_RENDER) == 0 && version <= 1) return &g_native_render;
+    if (name && std::strcmp(name, NXP_INTERFACE_GRAPHICS) == 0 && version <= 1) return &g_native_graphics;
     // A v6 host with a native nxp.notice but no NxModApi v7 notice: the
     // adapter forwards to the native table. A v7 host gets the adapter table
     // so attribution goes through its per-mod notice function instead.
@@ -171,8 +176,19 @@ bool run_version(uint32_t version) {
         if (!check(host->get_interface(host, NXP_INTERFACE_CAPTURE, 1) == nullptr,
                    "nxp.capture stays absent when the native host has none")) return false;
         if (!check((host->capabilities & NXP_CAP_CAPTURE) == 0, "no capture capability without a native capture")) return false;
-    } else if (!check(host->get_interface(host, NXP_INTERFACE_INPUT, 1) == nullptr,
-                      "nxp.input is absent below v6, not faked")) {
+        if (!check(host->get_interface(host, NXP_INTERFACE_RENDER, 1) == &g_native_render,
+                   "native nxp.render is forwarded, not invented")) return false;
+        if (!check((host->capabilities & NXP_CAP_RENDER) != 0, "the render capability follows the native host")) return false;
+        if (!check(host->get_interface(host, NXP_INTERFACE_GRAPHICS, 1) == &g_native_graphics,
+                   "native nxp.graphics is forwarded, not invented")) return false;
+        if (!check((host->capabilities & NXP_CAP_GRAPHICS) != 0, "the graphics capability follows the native host")) return false;
+        if (!check(host->get_interface(host, NXP_INTERFACE_GRAPHICS, 2) == nullptr,
+                   "a newer nxp.graphics version is refused")) return false;
+    } else if (!check(host->get_interface(host, NXP_INTERFACE_INPUT, 1) == nullptr &&
+                          host->get_interface(host, NXP_INTERFACE_RENDER, 1) == nullptr &&
+                          host->get_interface(host, NXP_INTERFACE_GRAPHICS, 1) == nullptr &&
+                          (host->capabilities & (NXP_CAP_RENDER | NXP_CAP_GRAPHICS)) == 0,
+                      "nxp.input, nxp.render and nxp.graphics are absent below v6, not faked")) {
         return false;
     }
     if (version >= 7) {

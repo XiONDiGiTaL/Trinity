@@ -102,7 +102,7 @@ if (host->get_interface) {
 ```
 
 The same pattern works for `nxp.input`, `nxp.capture`, `nxp.render`,
-`nxp.host`, `nxp.nxmod` and `trinity.registry`. Unknown names return `NULL`;
+`nxp.graphics`, `nxp.host`, `nxp.nxmod` and `trinity.registry`. Unknown names return `NULL`;
 missing capability is normal, not a fatal error.
 
 ## 6. Keep compatibility with older NxModApi versions

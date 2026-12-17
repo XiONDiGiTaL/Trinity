@@ -79,7 +79,8 @@ Status was corrected after the 0.3.0 runtime runs; `COMPATIBILITY.md` is the aut
 | Prefix classifier in C++ | Implemented inside Trinity Core | Registry check logs on init |
 | Launcher catalog surface | Implemented and captured in actual fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 windows | Tauri builds pass; captures are in `docs/evidence/` |
 | EmblemWeave native launcher surface | Implemented in the host tree as a section of the Mods page | Captured from the 0.1.43 release launcher; drift tests pass |
-| Native NXP host adapter | EmblemWeave's runtime serves `nxp.host`, `nxp.input`, `nxp.capture` and `nxp.render` through its v6 `get_interface`; no host loads `nxp_get_plugin` yet | EmblemWeave `runtime/src/services/mod_nxp_*.cpp`; `docs/NXP.md` |
+| Native NXP host adapter | EmblemWeave's runtime serves `nxp.host`, `nxp.input`, `nxp.capture`, `nxp.render`, `nxp.notice` and `nxp.graphics` through its v6 `get_interface`; no host loads `nxp_get_plugin` yet | EmblemWeave `runtime/src/services/mod_nxp_*.cpp`; `docs/NXP.md` |
+| Graphics compatibility analyzer | Implemented in `trinity-compat graphics FILE [--json]` for PE and ELF inspection | `src/compat/graphics.cpp`; CTest `graphics_compat` |
 | Gameplay interface | Not designed beyond a boundary note | No gameplay claim |
 | Linux x64 binary | Built; ELF/export checks and native `dlopen` harness pass | `docs/evidence/linux-host.txt` |
 | Launcher drop-in discovery | Implemented in `integrations/launcher-plugins/` and in all three launchers | Drop-in runtime logs in `docs/evidence/` |

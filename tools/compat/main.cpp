@@ -6,6 +6,7 @@
 //                              [--host-platform linux|windows|macos] [--host-arch x64|arm64|x86]
 //                              [--source folder|archive|gamebanana]
 //   trinity-compat inspect FILE [--json]
+//   trinity-compat graphics FILE [--json]
 //
 // Exit codes: 0 the package can be installed (or the binary was understood), 2 it cannot, 1 usage or I/O error.
 #include <cstdio>
@@ -14,6 +15,7 @@
 #include <string>
 
 #include "trinity/compat.h"
+#include "trinity/graphics_compat.h"
 
 namespace compat = trinity::compat;
 
@@ -24,7 +26,8 @@ void usage() {
                  "usage: trinity-compat analyze PATH [--json] [--host-build ID] [--host-game ID] [--host-id ID]\n"
                  "         [--host-platform linux|windows|macos] [--host-arch x64|arm64|x86]\n"
                  "         [--source folder|archive|gamebanana]\n"
-                 "       trinity-compat inspect FILE [--json]\n");
+                 "       trinity-compat inspect FILE [--json]\n"
+                 "       trinity-compat graphics FILE [--json]\n");
 }
 
 const char* status_word(compat::Status status) {
@@ -71,6 +74,46 @@ int main(int argc, char** argv) {
             for (const auto& u : report.unsupported) std::printf("  ! %s\n", u.c_str());
         }
         return report.portability == compat::Portability::InsufficientlyUnderstood ? 2 : 0;
+    }
+    if (std::strcmp(argv[1], "graphics") == 0) {
+        bool json = false;
+        for (int i = 3; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--json") == 0) json = true;
+            else { usage(); return 1; }
+        }
+        const compat::GraphicsReport report = compat::inspect_graphics_file(argv[2]);
+        if (json) {
+            std::cout << compat::to_json(report);
+        } else {
+            std::printf("%s\n", report.binary.file.c_str());
+            std::printf("  format: %s, arch: %s\n", compat::to_string(report.binary.format),
+                        compat::to_string(report.binary.arch));
+            std::printf("  class: %s\n", compat::to_string(report.classification));
+            std::printf("  reason: %s\n", report.classification_reason.c_str());
+            if (!report.graphics_apis.empty()) {
+                std::printf("  graphics APIs:");
+                for (const auto& a : report.graphics_apis) std::printf(" %s", a.c_str());
+                std::printf("\n");
+            }
+            if (!report.runtime_dependencies.empty()) {
+                std::printf("  runtime dependencies:");
+                for (const auto& d : report.runtime_dependencies) std::printf(" %s", d.c_str());
+                std::printf("\n");
+            }
+            if (!report.integration_interfaces.empty()) {
+                std::printf("  interfaces:");
+                for (const auto& i : report.integration_interfaces) std::printf(" %s;", i.c_str());
+                std::printf("\n");
+            }
+            if (report.native_alternative) {
+                std::printf("  native alternative: %s\n", report.native_alternative_name.c_str());
+            }
+            for (const auto& p : report.portable_components) std::printf("  + %s\n", p.c_str());
+            for (const auto& u : report.unsupported_dependencies) std::printf("  ! %s\n", u.c_str());
+            for (const auto& a : report.actions) std::printf("  > %s\n", a.c_str());
+            for (const auto& n : report.notes) std::printf("  . %s\n", n.c_str());
+        }
+        return report.classification == compat::GraphicsClass::Unknown ? 2 : 0;
     }
     if (std::strcmp(argv[1], "analyze") != 0) {
         usage();

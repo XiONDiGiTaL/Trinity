@@ -45,6 +45,7 @@ extern "C" {
 #define NXP_INTERFACE_CAPTURE "nxp.capture"
 #define NXP_INTERFACE_RENDER "nxp.render"
 #define NXP_INTERFACE_NOTICE "nxp.notice"
+#define NXP_INTERFACE_GRAPHICS "nxp.graphics"
 
 #define NXP_PLUGIN_ENTRY "nxp_get_plugin"
 
@@ -88,6 +89,9 @@ extern "C" {
 /* Appended: the host renders player-facing notifications through nxp.notice.
  * Advisory; get_interface("nxp.notice") is authoritative. */
 #define NXP_CAP_NOTICE (1u << 13)
+/* Appended: the host reports its graphics state and frame timing through
+ * nxp.graphics. Advisory; get_interface("nxp.graphics") is authoritative. */
+#define NXP_CAP_GRAPHICS (1u << 14)
 
 typedef enum NxpLogLevel {
     NXP_LOG_ERROR = 0,
@@ -430,6 +434,111 @@ typedef struct NxpRenderApi {
 } NxpRenderApi;
 
 #define NXP_RENDER_API_V1_SIZE (offsetof(NxpRenderApi, clear_grade) + sizeof(void (*)(void)))
+
+/* ---- nxp.graphics, version 1 --------------------------------------------- */
+
+/* Read-only graphics capability discovery, presentation state and frame
+ * timing. This interface is a snapshot of values the host already owns; it
+ * hands out no images, devices, queues, shaders or other backend handles, and
+ * needs no cleanup. A host advertises only the capabilities it can answer in
+ * info() or stats().
+ *
+ * Safety and threading. info() and stats() may be called from any thread,
+ * including a render callback or a background worker. A host copies plain
+ * values and never blocks on the GPU. Both functions return 0 for a null
+ * pointer, an unsupported version or a struct smaller than its documented
+ * size, and leave the caller's buffer unchanged in that case. On success they
+ * write the whole struct, including zeroed strings and fields the host does
+ * not know.
+ *
+ * Scope. width/height, flags and output describe the last bound frame when the
+ * host has one; fields without a known value are zero or the documented
+ * unknown constant, never a guess. depth_format is informational metadata:
+ * NXP_GRAPHICS_CAP_DEPTH_INFO is reserved and no host currently advertises it.
+ * Motion-vector and GPU-utilisation fields are not part of v1; a host that
+ * later serves them must use a new interface version, not reuse these fields. */
+
+/* Bits returned by capabilities() and copied into NxpGraphicsInfo.capabilities.
+ * A set bit means this host can answer for that feature through info() or
+ * stats(); it does not promise that the feature is enabled right now. */
+#define NXP_GRAPHICS_CAP_POSTFX (1u << 0)          /* post-processing state and native effects */
+#define NXP_GRAPHICS_CAP_SHARPEN (1u << 1)         /* output sharpening state */
+#define NXP_GRAPHICS_CAP_UPSCALE_SPATIAL (1u << 2) /* spatial upscaler selected/reported */
+#define NXP_GRAPHICS_CAP_UPSCALE_TEMPORAL (1u << 3) /* temporal upscaler backend selected/reported */
+#define NXP_GRAPHICS_CAP_FRAMEGEN (1u << 4)        /* frame-generation state reported (availability is host-dependent) */
+#define NXP_GRAPHICS_CAP_HDR (1u << 5)             /* HDR scene/output state and display nits */
+#define NXP_GRAPHICS_CAP_DEPTH_INFO (1u << 6)      /* reserved: depth_format is filled (informational only) */
+#define NXP_GRAPHICS_CAP_MOTION_VECTORS (1u << 7)  /* reserved: no host serves motion-vector access yet */
+#define NXP_GRAPHICS_CAP_PROFILES (1u << 8)        /* host has graphics profiles (managed outside this table) */
+#define NXP_GRAPHICS_CAP_DIAGNOSTICS (1u << 9)     /* renderer/backend diagnostics strings are filled */
+#define NXP_GRAPHICS_CAP_FRAME_STATS (1u << 10)    /* stats() reports recent frame timing */
+#define NXP_GRAPHICS_CAP_GPU_METRICS (1u << 11)    /* reserved: stats().gpu_ms is filled when set */
+
+/* NxpGraphicsInfo.flags: what is active in the reported snapshot. */
+#define NXP_GRAPHICS_FLAG_POSTFX_ACTIVE (1u << 0)
+#define NXP_GRAPHICS_FLAG_SHARPEN_ACTIVE (1u << 1)
+#define NXP_GRAPHICS_FLAG_FRAMEGEN_ACTIVE (1u << 2)
+#define NXP_GRAPHICS_FLAG_HDR_SCENE (1u << 3)
+#define NXP_GRAPHICS_FLAG_HDR_OUTPUT (1u << 4)
+#define NXP_GRAPHICS_FLAG_EFFECT_ACTIVE (1u << 5)
+
+/* NxpGraphicsInfo.output */
+#define NXP_GRAPHICS_OUTPUT_UNKNOWN 0xffu
+#define NXP_GRAPHICS_OUTPUT_SDR8 0u
+#define NXP_GRAPHICS_OUTPUT_HDR10 1u
+#define NXP_GRAPHICS_OUTPUT_SCRGB 2u
+
+/* NxpGraphicsInfo.depth_format (values match NXP_RENDER_DEPTH_*). */
+#define NXP_GRAPHICS_DEPTH_UNKNOWN 0xffu
+
+typedef struct NxpGraphicsInfo {
+    uint32_t size;
+    uint32_t version;
+    uint32_t capabilities;   /* NXP_GRAPHICS_CAP_* bits the host serves */
+    uint32_t flags;          /* NXP_GRAPHICS_FLAG_* active in this snapshot */
+    uint32_t output;         /* NXP_GRAPHICS_OUTPUT_* */
+    uint32_t depth_format;   /* NXP_RENDER_DEPTH_* or NXP_GRAPHICS_DEPTH_UNKNOWN */
+    uint32_t width;          /* last bound frame, 0 when unknown */
+    uint32_t height;
+    uint32_t samples;        /* 0 when unknown */
+    float paper_white_nits;
+    float peak_nits;
+    char renderer[24];       /* fixed NUL-terminated ASCII, e.g. "vulkan" */
+    char upscaler[24];       /* selected mode name, e.g. "fsr1", "off" */
+    char frame_generation[24]; /* reported mode, e.g. "fsr3", "off" */
+    char postfx_effect[24];  /* active native effect/control name, e.g. "retro_crt", "none" */
+} NxpGraphicsInfo;
+
+#define NXP_GRAPHICS_INFO_V1_SIZE (offsetof(NxpGraphicsInfo, postfx_effect) + 24)
+
+/* Frame timing from the host's presentation history. valid is 1 when at least
+ * two recent intervals exist; avg_ms, max_ms, fps and low1_fps are then real
+ * measurements over the host's short window (low1_fps is the slowest 1 % of
+ * that window). gpu_ms is 0 unless NXP_GRAPHICS_CAP_GPU_METRICS is set. */
+typedef struct NxpGraphicsStats {
+    uint32_t size;
+    uint32_t version;
+    uint32_t valid;
+    uint32_t reserved;
+    uint64_t frames;   /* presented frames since start, 0 when unknown */
+    double avg_ms;
+    double max_ms;
+    double fps;
+    double low1_fps;
+    double gpu_ms;     /* 0 when unavailable */
+} NxpGraphicsStats;
+
+#define NXP_GRAPHICS_STATS_V1_SIZE (offsetof(NxpGraphicsStats, gpu_ms) + sizeof(double))
+
+typedef struct NxpGraphicsApi {
+    uint32_t size;
+    uint32_t version;
+    uint32_t (*capabilities)(void);
+    int (*info)(NxpGraphicsInfo* out);
+    int (*stats)(NxpGraphicsStats* out);
+} NxpGraphicsApi;
+
+#define NXP_GRAPHICS_API_V1_SIZE (offsetof(NxpGraphicsApi, stats) + sizeof(int (*)(NxpGraphicsStats*)))
 
 /* ---- game language values ----------------------------------------------- */
 

@@ -29,7 +29,7 @@ Host runtime
 Plugin
   init / shutdown
   nxp.ui / nxp.settings / nxp.files / nxp.frame
-  nxp.input / nxp.capture / nxp.render
+  nxp.input / nxp.capture / nxp.render / nxp.graphics
         |
         | separate process, files only
         v
@@ -99,6 +99,7 @@ The current interfaces are all version 1:
 | `nxp.input` | `hold`, `release` and the optional `mouse_delta`, `pad`, `key_down` readers; one exclusive holder per process |
 | `nxp.capture` | `request_png` and `status`: an asynchronous write of the presented frame, pending then written or failed |
 | `nxp.render` | `capabilities`, `frame_info`, `set_grade`, `clear_grade`: host-owned effects, no GPU handle crosses the boundary |
+| `nxp.graphics` | `capabilities`, `info`, `stats`: read-only state and frame timing; no GPU handle crosses the boundary |
 | `trinity.registry` | provider-owned interface publication, lookup, enumeration, withdrawal and diagnostics |
 
 ## 5. Lifecycle

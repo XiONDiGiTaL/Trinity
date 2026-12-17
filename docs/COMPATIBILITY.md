@@ -315,6 +315,10 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | Trinity 0.3.0 provider/consumer session in fefw-recomp or ObeliskChamber | N | Not tested |
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
 | NXP adapter forwards NxModApi 7 `notice` and withholds `nxp.notice` when absent | C, R | `nxmod_adapter_api7` passed; `notice_demo_host_test` and `notice_demo_fallback_host_test` passed |
+| `nxp.graphics` v1 ABI and service behaviour | C, R | `nxp_abi` passed; CTest 28/28; runtime `nxmod_nxp` 14/14 passed on Linux |
+| NXMod adapter forwards native v6 `nxp.render` / `nxp.graphics` and their capabilities | C, R | `nxmod_adapter_api6` and `api7` passed |
+| Trinity Core panel reads `nxp.graphics` from a host that serves it | C, R | `trinity_core_host_test` passed with a stub graphics table (`nxp_host_test`) |
+| Launcher Graphics enhancements (FX library, Vulkan layer selection, profiles) | C | Rust unit tests pass; no game window run in this environment |
 | Compatibility adapter maps simulated API 3, 4, 5, 6 and 7 tables | C, R | `nxmod_adapter_api3`, `api4`, `api5`, `api6`, `api7` passed |
 | Adapter settings and file callbacks round-trip through fake host | C, R | `nxmod_adapter_test` |
 | `nxp.host` identity and capabilities match the root table | C, R | `nxmod_adapter_api3` through `api7` |
