@@ -1,8 +1,9 @@
 name: Release
 
 # A v* tag builds the runtime on Windows and Linux, packages both archives with
-# tools/package_release.py and publishes the release with its SHA256SUMS, so a
-# release no longer needs a manual build on either platform.
+# tools/package_release.py and publishes the release with its SHA256SUMS and
+# release.json (version, NXP ABI range and artifact hashes), so a release no
+# longer needs a manual build on either platform.
 #
 # A manual run (workflow_dispatch) does the same two builds and the same
 # packaging, and stops before publishing. Use it to test the pipeline before the
@@ -166,5 +167,6 @@ jobs:
             "dist/Trinity-v$VERSION-windows-x64.zip" \
             "dist/Trinity-v$VERSION-linux-x64.tar.gz" \
             "dist/SHA256SUMS" \
+            "dist/release.json" \
             --title "Trinity $VERSION" \
-            --notes "Windows x64 and Linux x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes trinity.compat version 1 through trinity.registry."
+            --notes "Windows x64 and Linux x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes trinity.compat version 1 through trinity.registry and the exported version/ABI interface."

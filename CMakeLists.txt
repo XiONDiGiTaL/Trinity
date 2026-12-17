@@ -27,9 +27,16 @@ add_library(trinity_core SHARED
     plugins/trinity_core/trinity_plugin.cpp
     src/registry.cpp
     src/registry_client.cpp
+    src/version.cpp
     hosts/compat/nxmod_adapter.cpp)
 target_include_directories(trinity_core PRIVATE ${TRINITY_HOST_INCLUDES} "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_compile_definitions(trinity_core PRIVATE _CRT_SECURE_NO_WARNINGS TRINITY_REGISTRY_BUILD NXP_ENABLE_EARLY)
+target_compile_definitions(trinity_core PRIVATE
+    _CRT_SECURE_NO_WARNINGS TRINITY_REGISTRY_BUILD NXP_ENABLE_EARLY
+    TRINITY_VERSION_STRING="${PROJECT_VERSION}"
+    TRINITY_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    TRINITY_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    TRINITY_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+    TRINITY_ABI_MIN=1 TRINITY_ABI_MAX=1)
 set_target_properties(trinity_core PROPERTIES
     OUTPUT_NAME "Trinity")
 if(WIN32)
@@ -169,6 +176,14 @@ if(TRINITY_BUILD_TESTS)
 
     add_test(NAME trinity_core_host_test
         COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" trinity)
+
+    add_executable(version_interface_test tests/version_interface_test.cpp)
+    target_include_directories(version_interface_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_definitions(version_interface_test PRIVATE
+        _CRT_SECURE_NO_WARNINGS TRINITY_TEST_VERSION="${PROJECT_VERSION}")
+    target_link_libraries(version_interface_test PRIVATE ${CMAKE_DL_LIBS})
+    add_test(NAME version_interface
+        COMMAND version_interface_test "$<TARGET_FILE:trinity_core>")
     if(TRINITY_BUILD_DEMO)
         add_test(NAME hello_panel_host_test
             COMMAND nxp_host_test "$<TARGET_FILE:nxp_demo>" demo)

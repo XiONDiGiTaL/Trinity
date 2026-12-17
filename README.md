@@ -129,6 +129,16 @@ capability bits, the table size and each function pointer it uses.
 The interface reference with signatures, ordering rules and examples is [docs/NXP.md](docs/NXP.md). `nxp.input`,
 `nxp.capture` and `nxp.render` are documented there and in [docs/RENDERING.md](docs/RENDERING.md).
 
+### Exported version and ABI metadata
+
+Hosts that load the module directly can read its release version separately from its NXP ABI through the appended C
+interface in `include/trinity/version.h`: `trinity_version_string()` returns the human-readable release (for example
+`0.3.0`), `trinity_abi_version()` returns the highest supported NXP ABI (`1`), `trinity_version_info()` returns a static
+table with the size, ABI range, numeric version and release string, and `trinity_version_marker()` returns the embedded
+ASCII marker `TRINITY_CORE:version=<release>;abi=<n>;`. Existing exports and table layouts are unchanged, so older
+hosts and plugins keep working. The marker lets a launcher or packager verify a binary's release version and ABI without
+executing it; release version and ABI are distinct values.
+
 ## Plugin-to-plugin registry
 
 `trinity.registry` is one process-wide service owned by the loaded `Trinity.dll` / `libTrinity.so`. No plugin embeds a
@@ -278,8 +288,8 @@ python -m unittest discover -s Trinity/tests -p "test_*.py"
 validator without it against an extracted release to check that the entry files are present.
 
 CTest covers the registry state machine, the cross-module provider/consumer harness, the NXP ABI layout, the two host
-services, the plugin host harness, the compatibility adapter against simulated `NxModApi` 3/4/5/6 tables, ModWeave and a
-Linux-only `dlopen` cache regression. The harnesses prove the ABI, the adapter and the reference plugin; they do not
+services, the exported version/ABI interface and marker, the plugin host harness, the compatibility adapter against
+simulated `NxModApi` 3/4/5/6 tables, ModWeave and a Linux-only `dlopen` cache regression. The harnesses prove the ABI, the adapter and the reference plugin; they do not
 prove a game session. Bounded `fefw.exe` runs can be checked with `tools/check_fefw_deadline.py`, which treats the
 runtime's own `124` deadline exit as expected.
 

@@ -96,7 +96,7 @@ def stage_common(version: str, plugin_dir: Path) -> None:
     for relative in ("include/nxp/nxp.h", "include/trinity/registry.h",
                      "include/trinity/registry_client.h", "include/trinity/compat.h",
                      "include/trinity/compat_interface.h", "include/trinity/portable_mod.h",
-                     "src/registry_client.cpp"):
+                     "include/trinity/version.h", "src/registry_client.cpp"):
         src = ROOT / relative
         if src.is_file():
             dst = plugin_dir / relative
@@ -104,21 +104,53 @@ def stage_common(version: str, plugin_dir: Path) -> None:
             shutil.copy2(src, dst)
 
 
-def publish_service(binary: Path, data: bytes) -> None:
-    """A release must carry the interface the launcher asks for."""
-    for symbol in (b"trinity_get_interface", b"trinity.compat"):
+def publish_service(binary: Path, data: bytes, version: str, abi_min: int, abi_max: int,
+                    legacy_windows: bool = False) -> None:
+    """A release must carry its services, release version and ABI marker.
+
+    The original tested 0.3.0 Windows DLL predates the trinity.compat service
+    and the version exports. It stays packageable as an explicitly labelled
+    legacy payload; any newer build must carry every interface and the marker.
+    """
+    required = [b"trinity_get_interface"]
+    if not legacy_windows:
+        required += [b"trinity.compat", b"trinity_version_string",
+                     b"trinity_abi_version", b"trinity_version_info"]
+    for symbol in required:
         if symbol not in data:
             raise SystemExit(
                 f"{binary} does not carry {symbol.decode()}; "
-                "this release would not publish the service"
+                "this release would not publish the required interface"
             )
+    if legacy_windows:
+        if version != "0.3.0" or b"trinity_version_string" in data:
+            raise SystemExit("legacy Windows fallback is only valid for the original version 0.3.0 DLL")
+    else:
+        marker = f"TRINITY_CORE:version={version};abi={abi_min};".encode("ascii")
+        if marker not in data:
+            raise SystemExit(
+                f"{binary} does not carry the version marker {marker.decode()}; "
+                "build it from this version's source before packaging"
+            )
+    if abi_min != 1 or abi_max != 1:
+        raise SystemExit("the packaged NXP ABI range must be 1-1 for this release")
 
 
-def build_windows(version: str, dll: Path, out: Path) -> Path:
+def build_windows(version: str, dll: Path, out: Path, abi_min: int = 1, abi_max: int = 1) -> Path:
     data = dll.read_bytes()
-    if data[:2] != b"MZ":
+    if data[:2] != b"MZ" or len(data) < 0x100:
         raise SystemExit(f"{dll} is not a PE image")
-    publish_service(dll, data)
+    pe = int.from_bytes(data[0x3c:0x40], "little")
+    if pe + 26 > len(data) or data[pe:pe + 4] != b"PE\0\0":
+        raise SystemExit(f"{dll} is not a Windows PE image")
+    if int.from_bytes(data[pe + 4:pe + 6], "little") != 0x8664:
+        raise SystemExit(f"{dll} is not an x86-64 Windows PE image")
+    if int.from_bytes(data[pe + 22:pe + 24], "little") & 0x2000 == 0:
+        raise SystemExit(f"{dll} is not a Windows DLL")
+    if int.from_bytes(data[pe + 24:pe + 26], "little") != 0x20b:
+        raise SystemExit(f"{dll} is not a 64-bit Windows PE image")
+    legacy = b"trinity_version_string" not in data
+    publish_service(dll, data, version, abi_min, abi_max, legacy_windows=legacy)
     archive = out / f"Trinity-v{version}-windows-x64.zip"
     with tempfile.TemporaryDirectory(prefix="trinity-win-") as tmp:
         root = Path(tmp) / "TrinityCore"
@@ -130,11 +162,14 @@ def build_windows(version: str, dll: Path, out: Path) -> Path:
     return archive
 
 
-def build_linux(version: str, so: Path, out: Path, compat: Path | None = None) -> Path:
+def build_linux(version: str, so: Path, out: Path, compat: Path | None = None,
+                abi_min: int = 1, abi_max: int = 1) -> Path:
     data = so.read_bytes()
-    if data[:4] != b"\x7fELF":
+    if data[:4] != b"\x7fELF" or len(data) < 20 or data[4] != 2 or int.from_bytes(data[18:20], "little") != 62:
+        raise SystemExit(f"{so} is not a 64-bit x86-64 ELF shared object")
+    if int.from_bytes(data[16:18], "little") != 3:
         raise SystemExit(f"{so} is not an ELF shared object")
-    publish_service(so, data)
+    publish_service(so, data, version, abi_min, abi_max)
     if compat is not None and compat.read_bytes()[:4] != b"\x7fELF":
         raise SystemExit(f"{compat} is not an ELF executable")
     archive = out / f"Trinity-v{version}-linux-x64.tar.gz"
@@ -185,10 +220,13 @@ def main() -> None:
         raise SystemExit(f"{args.compat} is not there")
 
     args.out.mkdir(parents=True, exist_ok=True)
-    win = build_windows(args.version, args.windows, args.out)
+    abi = manifest.get("abi") if isinstance(manifest.get("abi"), dict) else {}
+    abi_min = int(abi.get("min", 1))
+    abi_max = int(abi.get("max", 1))
+    win = build_windows(args.version, args.windows, args.out, abi_min, abi_max)
     archives = [win]
     if args.linux is not None:
-        archives.append(build_linux(args.version, args.linux, args.out, args.compat))
+        archives.append(build_linux(args.version, args.linux, args.out, args.compat, abi_min, abi_max))
     sums = args.out / "SHA256SUMS"
     # Write LF explicitly: the checksum file is consumed by both Windows and
     # Linux, and CRLF makes `sha256sum -c` fail on native Linux.
