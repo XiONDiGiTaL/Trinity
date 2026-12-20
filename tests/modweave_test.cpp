@@ -313,6 +313,55 @@ void test_out_of_bounds_change_is_rejected() {
     mw::Diagnostics diag;
     CHECK(!adapter->apply(base, {c}, out, diag));
     CHECK(!diag.ok);
+
+    // A near-UINT64_MAX offset must not wrap the bounds check and write out of bounds.
+    mw::Change overflow = c;
+    overflow.offset = UINT64_MAX - 1;
+    mw::Diagnostics overflow_diag;
+    CHECK(!adapter->apply(base, {overflow}, out, overflow_diag));
+    CHECK(!overflow_diag.ok);
+
+    // A stale change whose before bytes do not match the baseline is also refused.
+    mw::Change stale = c;
+    stale.offset = kTable + 4;
+    stale.before = {7, 7, 7, 7};
+    stale.after = {1, 2, 3, 4};
+    mw::Diagnostics stale_diag;
+    CHECK(!adapter->apply(base, {stale}, out, stale_diag));
+    CHECK(!stale_diag.ok);
+}
+
+void test_duplicate_key_identity_is_ambiguous() {
+    auto adapter = mw::make_fixed_record_adapter(spec());
+
+    // The baseline itself has two records with key 1: record identity is not stable.
+    const mw::Asset duplicate_base = asset_of({rec(1, 10), rec(1, 20), rec(3, 30)});
+    mw::Asset changed = duplicate_base;
+    changed.bytes[kTable + 1 * kStride + 4] = 99;
+    const auto base_result = mw::compose(duplicate_base, {mod("A", changed)}, *adapter, {});
+    CHECK(!base_result.composed);
+    CHECK(!base_result.conflicts.empty());
+    CHECK(base_result.conflicts.front().kind == mw::ConflictKind::Ambiguous);
+    CHECK(base_result.reason.find("duplicate record key") != std::string::npos);
+
+    // A mod that changes a key to collide with another record is also refused.
+    const mw::Asset base = base_asset();
+    mw::Asset collision = base;
+    collision.bytes[kTable + 1 * kStride + 0] = 0;
+    collision.bytes[kTable + 1 * kStride + 1] = 0;
+    collision.bytes[kTable + 1 * kStride + 2] = 0;
+    collision.bytes[kTable + 1 * kStride + 3] = 1;
+    const auto mod_result = mw::compose(base, {mod("A", collision)}, *adapter, {});
+    CHECK(!mod_result.composed);
+    CHECK(mod_result.conflicts.front().kind == mw::ConflictKind::Ambiguous);
+    CHECK(mod_result.reason.find("modified asset") != std::string::npos);
+
+    // A declared table larger than the asset is rejected instead of read past its end.
+    mw::FixedRecordSpec oversized = spec();
+    oversized.table_size = base.bytes.size();
+    mw::Diagnostics diag;
+    CHECK(!mw::make_fixed_record_adapter(oversized)->probe(base));
+    CHECK(diag.ok);
 }
 
 }  // namespace
@@ -332,6 +381,7 @@ int main() {
     test_cache_round_trip_and_corruption();
     test_provenance_json_names_every_mod();
     test_out_of_bounds_change_is_rejected();
+    test_duplicate_key_identity_is_ambiguous();
 
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

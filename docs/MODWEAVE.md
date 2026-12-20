@@ -24,8 +24,8 @@ An adapter is the only format-aware component. It must provide:
 | Operation | Requirement |
 | --- | --- |
 | `probe` | total, cheap, never throws on garbage |
-| `diff` | changes from the baseline to a modified file; `DifferentBase`, `Structural` or `Invalid` when it cannot express them |
-| `apply` | bounded writes onto a copy of the baseline; rejects anything out of range |
+| `diff` | changes from the baseline to a modified file; `DifferentBase`, `Structural`, `Invalid` or `Ambiguous` when it cannot express them |
+| `apply` | bounded writes onto a copy of the baseline; rejects anything out of range, overflowed bounds or stale before-bytes |
 | `validate` | structural check of the serialized result |
 | `semantic` | false for byte-range adapters, whose changes prove nothing about independence |
 
@@ -33,7 +33,9 @@ Two adapters ship today:
 
 - **fixed-record** — a table of fixed-size records at a fixed offset with declared fields (`FieldSpec`: name, offset,
   width) and an optional key field. This is the shape most game data tables take and it is manifest-driven: no format is
-  hardcoded in the engine or the adapter.
+  hardcoded in the engine or the adapter. When a key field is declared, its values must be unique in the baseline,
+  the modified asset and the composed result. Duplicate keys return `DiffStatus::Ambiguous` or fail validation, so
+  record identity is never guessed. A declared table size beyond the asset end is rejected.
 - **byte-region** — maximal runs of differing bytes. The engine refuses it unless the caller passes
   `--allow-binary`/`ComposeOptions::allow_binary_regions`, and even then it is a byte-level result, not a semantic one.
 
@@ -47,6 +49,7 @@ offset is absolute, applying is a bounded write and composition never depends on
 ## Composition rules
 
 1. Every mod is diffed against the same baseline. A mod whose asset is another revision fails with `different-base`.
+   A baseline or modification with duplicate key-field values fails with `ambiguous`.
 2. Changes are grouped by `record/field`:
    - all mods wrote the same bytes → applied once, recorded as `identical`;
    - different bytes → `overlapping-field`; composition stops unless a resolution exists.
@@ -62,7 +65,8 @@ inputs therefore produce the same bytes and the same fingerprint.
 ## Conflict classification
 
 `compatible`, `identical`, `overlapping-field`, `structural`, `different-base`, `missing-baseline`,
-`unsupported-format`, `invalid-modification`, `ambiguous`. Everything except `compatible` and `identical` blocks
+`unsupported-format`, `invalid-modification`, `ambiguous`. `ambiguous` covers a keyed fixed-record table with duplicate
+key values, where record identity cannot be proved. Everything except `compatible` and `identical` blocks
 composition until it is settled.
 
 Resolution options (`ComposeOptions::resolution`): prefer a mod for a `record/field` or a whole record, disable a mod, or
@@ -105,13 +109,15 @@ reported as `different-base`, not merged.
 
 ## Security
 
-Adapters treat every byte as untrusted: no execution, every write bounds-checked, every size and offset validated before
-use, and no file is ever modified in place (the engine works on copies and the cache writes atomically). Mod archives are
-not extracted by ModWeave.
+Adapters treat every byte as untrusted: no execution, every write bounds-checked with overflow-safe arithmetic, every
+size and offset validated before use, stale changes with mismatched baseline bytes rejected, and no file is ever
+modified in place (the engine works on copies and the cache writes atomically). Mod archives are not extracted by
+ModWeave.
 
 ## Tests
 
 `modweave_test` covers separate fields in one record, separate records, identical changes, unresolved overlap,
-user preference, legacy last-mod-wins, determinism and order independence, different-base refusal, byte-region
-refusal/permission, missing baseline, unsupported format, fingerprint invalidation, cache round-trip and corruption,
-provenance JSON, and out-of-bounds rejection.
+user preference, legacy last-mod-wins, determinism and order independence, different-base refusal, duplicate key
+identity refusal, byte-region refusal/permission, missing baseline, unsupported format, fingerprint invalidation,
+cache round-trip and corruption, provenance JSON, oversized table rejection, out-of-bounds and overflowed offsets,
+and stale before-byte rejection.

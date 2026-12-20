@@ -101,6 +101,7 @@ public:
     bool probe(const Asset& asset) const override {
         if (spec_.stride == 0 || spec_.table_offset > asset.bytes.size()) return false;
         if (asset.bytes.size() - spec_.table_offset < spec_.stride) return false;
+        if (spec_.table_size != 0 && spec_.table_size > asset.bytes.size() - spec_.table_offset) return false;
         for (const FieldSpec& f : spec_.fields) {
             if (f.width != 1 && f.width != 2 && f.width != 4 && f.width != 8) return false;
             if (f.offset > spec_.stride || f.width > spec_.stride - f.offset) return false;
@@ -122,6 +123,19 @@ public:
                           static_cast<unsigned long long>(base_records), static_cast<unsigned long long>(mod_records));
             diag.error(msg);
             return DiffStatus::DifferentBase;
+        }
+        std::string dup_key;
+        uint64_t dup_first = 0, dup_second = 0;
+        if (duplicate_record_key(base, dup_key, dup_first, dup_second)) {
+            diag.error("the baseline has duplicate record key " + dup_key + " at records " + std::to_string(dup_first) +
+                       " and " + std::to_string(dup_second) + "; record identity is ambiguous");
+            return DiffStatus::Ambiguous;
+        }
+        if (duplicate_record_key(modified, dup_key, dup_first, dup_second)) {
+            diag.error("the modified asset has duplicate record key " + dup_key + " at records " +
+                       std::to_string(dup_first) + " and " + std::to_string(dup_second) +
+                       "; record identity is ambiguous");
+            return DiffStatus::Ambiguous;
         }
         for (uint64_t r = 0; r < base_records; ++r) {
             const std::string key = record_key(base, r);
@@ -149,12 +163,29 @@ public:
             return false;
         }
         out = base;
+        const uint64_t end = spec_.table_offset + record_count(base) * spec_.stride;
+        if (end > out.bytes.size()) {
+            diag.error("the record table extends beyond the baseline asset");
+            out.bytes.clear();
+            return false;
+        }
         for (const Change& c : changes) {
-            const uint64_t end = spec_.table_offset + record_count(base) * spec_.stride;
-            if (c.offset < spec_.table_offset || c.offset + c.width > end || c.after.size() != c.width) {
+            if (c.width == 0 || c.after.size() != c.width) {
+                diag.error("change " + c.record + "/" + c.field + " has a payload of the wrong width");
+                out.bytes.clear();
+                return false;
+            }
+            if (c.offset < spec_.table_offset || c.offset > end || c.width > end - c.offset) {
                 diag.error("change " + c.record + "/" + c.field + " is outside the record table");
                 out.bytes.clear();
                 return false;
+            }
+            if (!c.before.empty()) {
+                if (c.before.size() != c.width || std::memcmp(out.bytes.data() + c.offset, c.before.data(), c.width) != 0) {
+                    diag.error("change " + c.record + "/" + c.field + " is stale: the baseline bytes differ");
+                    out.bytes.clear();
+                    return false;
+                }
             }
             std::memcpy(out.bytes.data() + c.offset, c.after.data(), c.width);
         }
@@ -165,6 +196,14 @@ public:
     bool validate(const Asset& asset, Diagnostics& diag) const override {
         if (!probe(asset)) {
             diag.error("the composed asset is not a valid record table");
+            return false;
+        }
+        std::string dup_key;
+        uint64_t dup_first = 0, dup_second = 0;
+        if (duplicate_record_key(asset, dup_key, dup_first, dup_second)) {
+            diag.error("the composed asset has duplicate record key " + dup_key + " at records " +
+                       std::to_string(dup_first) + " and " + std::to_string(dup_second) +
+                       "; record identity is ambiguous");
             return false;
         }
         return true;
@@ -188,6 +227,24 @@ private:
             return buf;
         }
         return std::to_string(r);
+    }
+
+    bool duplicate_record_key(const Asset& a, std::string& key, uint64_t& first, uint64_t& second) const {
+        if (spec_.key_field.empty()) return false;
+        std::map<std::string, uint64_t> seen;
+        const uint64_t count = record_count(a);
+        for (uint64_t r = 0; r < count; ++r) {
+            const std::string k = record_key(a, r);
+            const auto it = seen.find(k);
+            if (it != seen.end()) {
+                key = k;
+                first = it->second;
+                second = r;
+                return true;
+            }
+            seen.emplace(k, r);
+        }
+        return false;
     }
 
     FixedRecordSpec spec_;

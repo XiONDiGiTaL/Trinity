@@ -103,6 +103,7 @@ enum class DiffStatus {
     Invalid,          ///< the modified asset cannot be interpreted
     DifferentBase,    ///< it is a valid asset, but of another revision (counts/sizes differ structurally)
     Structural,       ///< a change cannot be expressed in fixed-size field writes
+    Ambiguous,        ///< record identity is ambiguous, for example duplicate key-field values
 };
 
 /// A format adapter. `probe` must not throw on garbage; `diff`, `apply` and `validate` only touch bounded ranges.
@@ -148,7 +149,7 @@ struct FixedRecordSpec {
     uint64_t table_size = 0;        ///< bytes of the table; 0 means "up to the end of the asset"
     uint32_t stride = 0;            ///< record size in bytes
     std::vector<FieldSpec> fields;
-    std::string key_field;          ///< field whose value names the record; empty means the record index
+    std::string key_field;          ///< field whose value names the record; values must be unique; empty means index
 };
 
 std::unique_ptr<Adapter> make_fixed_record_adapter(FixedRecordSpec spec);

@@ -161,6 +161,7 @@ ComposeResult compose(const Asset& base_in, const std::vector<ModInput>& mods_in
         ConflictKind kind = ConflictKind::InvalidModification;
         if (status == DiffStatus::DifferentBase) kind = ConflictKind::DifferentBase;
         if (status == DiffStatus::Structural) kind = ConflictKind::Structural;
+        if (status == DiffStatus::Ambiguous) kind = ConflictKind::Ambiguous;
         for (auto& c : per_mod[i]) c.mod = mods[i].name;
         Conflict c = make_conflict(kind, {mods[i].name}, diag.errors.empty() ? "the modification cannot be read" : diag.errors.front());
         r.conflicts.push_back(std::move(c));
