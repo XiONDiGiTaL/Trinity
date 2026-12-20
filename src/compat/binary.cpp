@@ -320,11 +320,44 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
         "dinput8.dll", "setupapi.dll", "wintrust.dll", "secur32.dll", "netapi32.dll",
     };
     static const std::set<std::string> kSupportedDlls = {
-        "kernel32.dll", "kernelbase.dll", "bcrypt.dll", "ntdll.dll", "msvcrt.dll",
-        "ucrtbase.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
+        "kernel32.dll", "kernelbase.dll", "bcrypt.dll", "msvcrt.dll", "ucrtbase.dll",
+        "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
         "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll",
     };
     static const char* kPrefixAllowed[] = {"api-ms-win-crt-", "api-ms-win-core-", "vcruntime", "msvcp"};
+    static const std::set<std::string> kKernel32Shim = {
+        "gettickcount64", "getlocaltime", "getcurrentprocessid", "getmodulefilenamew", "getmodulefilenamea",
+        "getfileattributesa", "getfileattributesexa", "findfirstfilea", "findnextfilea", "findclose",
+        "loadlibrarya", "getprocaddress", "freelibrary", "interlockedexchange", "interlockedor",
+        "virtualquery", "sleep", "getlasterror", "setlasterror",
+    };
+    static const std::set<std::string> kUser32Shim = {
+        "getasynckeystate", "getforegroundwindow", "getwindowthreadprocessid",
+    };
+    static const std::set<std::string> kBcryptShim = {"bcrypthash"};
+    static const std::set<std::string> kXinputShim = {"xinputgetstate"};
+
+    auto is_crt_dll = [](const std::string& d) {
+        static const std::set<std::string> kCrt = {
+            "msvcrt.dll", "ucrtbase.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
+        };
+        if (kCrt.count(d)) return true;
+        if (d.rfind("api-ms-win-crt-", 0) == 0) return true;
+        return d.rfind("vcruntime", 0) == 0 || d.rfind("msvcp", 0) == 0;
+    };
+    auto shim_function_covered = [&](const std::string& d, const std::string& fn) {
+        if (fn.empty() || fn[0] == '#') return false;
+        if (is_crt_dll(d)) return true;
+        if (d == "kernel32.dll" || d == "kernelbase.dll" || d.rfind("api-ms-win-core-", 0) == 0) {
+            return kKernel32Shim.count(fn) != 0;
+        }
+        if (d == "user32.dll") return kUser32Shim.count(fn) != 0;
+        if (d == "bcrypt.dll") return kBcryptShim.count(fn) != 0;
+        if (d == "xinput1_4.dll" || d == "xinput1_3.dll" || d == "xinput9_1_0.dll") {
+            return kXinputShim.count(fn) != 0;
+        }
+        return false;
+    };
 
     std::vector<std::string> blocked, allowed, other;
     for (const auto& dep : report.dependencies) {
@@ -332,10 +365,6 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
         if (d == "user32.dll") {
             // The shim covers a small, explicit input/focus subset of user32. Any other user32 import
             // (windows, dialogs, menus, message boxes) needs a real GUI port.
-            static const std::set<std::string> kUser32Allowed = {
-                "getasynckeystate", "getkeystate", "getforegroundwindow", "getwindowthreadprocessid",
-                "getactivewindow", "getfocus", "getkeyboardstate",
-            };
             bool all_allowed = true;
             bool saw_any = false;
             for (const auto& imp : report.imports) {
@@ -343,7 +372,7 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
                 if (bang == std::string::npos) continue;
                 if (lower_copy(imp.substr(0, bang)) != "user32.dll") continue;
                 saw_any = true;
-                if (!kUser32Allowed.count(lower_copy(imp.substr(bang + 1)))) all_allowed = false;
+                if (!kUser32Shim.count(lower_copy(imp.substr(bang + 1)))) all_allowed = false;
             }
             if (all_allowed && saw_any) {
                 allowed.push_back(dep);
@@ -375,9 +404,47 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
         return;
     }
 
+    // Check every imported function in a DLL family the shim claims to cover. A DLL name alone is not proof:
+    // a mod that imports CreateFileW or WaitForSingleObject does not compile against this shim without new wrappers.
+    for (const auto& dep : report.dependencies) {
+        const std::string d = lower_copy(dep);
+        const bool covered_family = d == "kernel32.dll" || d == "kernelbase.dll" || d == "user32.dll" ||
+                                    d == "bcrypt.dll" || d == "xinput1_4.dll" || d == "xinput1_3.dll" ||
+                                    d == "xinput9_1_0.dll" || is_crt_dll(d) || d.rfind("api-ms-win-core-", 0) == 0;
+        if (!covered_family) continue;
+        for (const auto& imp : report.imports) {
+            const size_t bang = imp.find('!');
+            if (bang == std::string::npos) continue;
+            if (lower_copy(imp.substr(0, bang)) != d) continue;
+            const std::string fn = lower_copy(imp.substr(bang + 1));
+            if (!shim_function_covered(d, fn)) add_unique(report.missing_shim_imports, imp);
+        }
+    }
+
+    if (!report.missing_shim_imports.empty()) {
+        report.portability = Portability::SourceRecompile;
+        report.portability_reason = "Windows x64 mod imports Win32 APIs outside the current POSIX shim: ";
+        for (size_t i = 0; i < report.missing_shim_imports.size() && i < 4; ++i) {
+            if (i) report.portability_reason += ", ";
+            report.portability_reason += report.missing_shim_imports[i];
+        }
+        if (report.missing_shim_imports.size() > 4) report.portability_reason += " (and more)";
+        report.unsupported.push_back("Win32 APIs with no POSIX shim function: " +
+                                     report.missing_shim_imports.front() +
+                                     (report.missing_shim_imports.size() > 1 ? " (and others)" : ""));
+        report.actions.push_back("add the missing Win32 API replacements to include/trinity/win32_compat and recompile the mod source");
+        return;
+    }
+
     if (other.empty()) {
+        if (report.has_tls || report.has_delay_imports) {
+            report.portability = Portability::SourceRecompile;
+            report.portability_reason = "Windows x64 mod with TLS or delay imports; port source against the Trinity compatibility layer";
+            report.actions.push_back("recompile the mod source on Linux and replace delay-loaded or TLS-specific Windows code");
+            return;
+        }
         report.portability = Portability::ShimCompatible;
-        report.portability_reason = "Windows x64 mod whose imported DLLs are covered by the Trinity POSIX compatibility shim (source recompilation, not PE loading)";
+        report.portability_reason = "Windows x64 mod whose imported DLLs and Win32 API calls are covered by the Trinity POSIX compatibility shim (source recompilation, not PE loading)";
         report.actions.push_back("recompile the mod source on Linux against include/trinity/win32_compat and link trinity_win32_compat");
         return;
     }

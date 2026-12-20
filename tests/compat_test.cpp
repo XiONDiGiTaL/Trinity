@@ -196,6 +196,12 @@ void test_emulator_only() {
     check(package.status == compat::Status::NativePortRequired, "an NRO plugin needs a native port");
     check(package.platform == compat::Platform::Emulator, "the package is emulator content");
     check(package.unsupported.size() >= 2, "both refusals are reported");
+    bool saw_plugin = false, saw_script = false;
+    for (const auto& c : package.components) {
+        if (c.kind == compat::ComponentKind::EmulatorPlugin) saw_plugin = true;
+        if (c.kind == compat::ComponentKind::EmulatorScript) saw_script = true;
+    }
+    check(saw_plugin && saw_script, "an NRO plugin and a script stay separate components");
 }
 
 void test_plugin_manifest() {
@@ -438,6 +444,16 @@ void test_binary_fixtures() {
     check(r64.exports.size() == 1 && r64.exports[0] == "nxmod_init", "PE32+ exports are enumerated");
     check(r64.imports.size() == 1 && r64.imports[0] == "KERNEL32.dll!GetTickCount64", "PE32+ imports are enumerated");
     check(r64.portability == compat::Portability::ShimCompatible, "a kernel32-only x64 mod is shim-compatible by source rebuild");
+    check(r64.missing_shim_imports.empty(), "a covered kernel32 import has no missing shim API");
+
+    const compat::BinaryReport missing = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "KERNEL32.dll", "CreateFileW")), "exefs/FileMod.dll");
+    check(missing.portability == compat::Portability::SourceRecompile,
+          "a kernel32 import without a shim function needs a source port");
+    check(missing.missing_shim_imports.size() == 1 && missing.missing_shim_imports[0] == "KERNEL32.dll!CreateFileW",
+          "the missing Win32 API is named");
+    check(missing.portability_reason.find("CreateFileW") != std::string::npos, "the portability reason names the missing API");
+    check(!missing.unsupported.empty(), "the missing shim API is listed as a blocker");
 
     const compat::BinaryReport gui = compat::inspect_binary(
         bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "MessageBoxA")), "exefs/Gui.dll");
@@ -447,6 +463,11 @@ void test_binary_fixtures() {
     const compat::BinaryReport keys = compat::inspect_binary(
         bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "GetAsyncKeyState")), "exefs/Keys.dll");
     check(keys.portability == compat::Portability::ShimCompatible, "the limited USER32 input subset is shim-compatible");
+
+    const compat::BinaryReport missing_user32 = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "GetKeyState")), "exefs/KeysLegacy.dll");
+    check(missing_user32.portability != compat::Portability::ShimCompatible,
+          "an unimplemented USER32 input API is not called shim-compatible");
 
     const compat::BinaryReport clr = compat::inspect_binary(
         bytes_of(make_pe(true, "nxmod_init", "KERNEL32.dll", "GetTickCount64", true)), "exefs/Managed.dll");

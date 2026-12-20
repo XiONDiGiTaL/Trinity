@@ -1,6 +1,6 @@
 # Linux code-mod compatibility, PE inspection and source porting
 
-Status: 17 December 2026. This document describes the Linux code-mod work in Trinity and its integration with
+Status: 20 December 2026. This document describes the Linux code-mod work in Trinity and its integration with
 EmblemWeave's native runtime. Claims use the same evidence levels as the rest of the repository: **C** compiled,
 **L** loaded, **I** initialized, **F** functionally exercised, **G** gameplay verified, **N** not done here.
 
@@ -20,8 +20,8 @@ shared objects with mod entry points are `native-linux`; Windows x64 mods are cl
 | Portability class | Meaning | Practical action |
 | --- | --- | --- |
 | `native-linux` | ELF64 shared object; the runtime loads it with `dlopen` | Install as a code mod |
-| `shim-compatible` | Windows x64 mod whose imported DLLs are covered by the POSIX shim | Recompile upstream source on Linux with `-I include/trinity/win32_compat` and link `trinity_win32_compat` |
-| `source-recompile` | Windows x64 mod with imports outside the current shim (or with TLS/delay imports) | Port source, extending the shim where needed |
+| `shim-compatible` | Windows x64 mod whose imported DLLs and every imported Win32 API call are covered by the POSIX shim | Recompile upstream source on Linux with `-I include/trinity/win32_compat` and link `trinity_win32_compat` |
+| `source-recompile` | Windows x64 mod with imports outside the current shim (a missing API, another DLL, or TLS/delay imports) | Port source, extending the shim where needed; inspect `missing_shim_imports` for the exact calls |
 | `pe-execution-candidate` | Windows x64 mod with bounded imports, no TLS/delay imports and <=128 imports | Only an evaluation class; no PE loader exists |
 | `blocked-windows-specific` | No mod entry, GUI/COM DLLs (`gdi32`, `comctl32`, `ole32`, etc.), or .NET CLR metadata | Rewrite the platform-specific code or keep it Windows-only |
 | `fundamentally-incompatible` | PE32/other architecture or a non-ELF64/non-shared object | Cannot run under the current x64 Linux runtime |
@@ -49,7 +49,8 @@ If no artifact matches the host, the report names the platform/architecture gap 
 
 New JSON fields appended to the existing v1 report: `host_platform`, `host_arch`, `selected_artifact`, per-component
 `platform`, `arch`, `binary_format`, `portability`, `portability_reason`, `selected`, and the top-level `binaries`
-array. Older keys are unchanged.
+array. Each `binaries` entry also appends `missing_shim_imports`: the exact `dll!function` imports with no POSIX shim
+function. Older keys are unchanged.
 
 `trinity-compat inspect FILE [--json]` prints the portability report for one DLL/SO. EmblemWeave exposes it as
 `EmblemWeave --inspect PATH`. The launcher never executes the file.
@@ -62,18 +63,22 @@ services from the shim.
 
 `include/trinity/win32_compat/windows.h` and `bcrypt.h` cover the subset used by ported mods:
 
-- synchronisation (`SRWLOCK`, critical sections), atomics/interlocked operations
-- time/tick/module path/process id/local time
-- file attributes, `FindFirstFileA`/`FindNextFileA`/`FindClose` with Windows separator normalisation, and
-  `_stricmp`/`_wcsicmp`
+- synchronisation (`SRWLOCK` acquire/release), atomics/interlocked operations (`InterlockedExchange`, `InterlockedOr`)
+- time/tick/module path/process id/local time (`GetTickCount64`, `GetLocalTime`, `GetModuleFileNameA`/`W`,
+  `GetCurrentProcessId`, `Sleep`)
+- file attributes and enumeration (`GetFileAttributesA`, `GetFileAttributesExA`, `FindFirstFileA`/`FindNextFileA`/
+  `FindClose`) with Windows separator normalisation, and `_stricmp`/`_wcsicmp`
 - module/symbol lookup (`LoadLibraryA`, `GetProcAddress`, `FreeLibrary`) for the XInput bridge
-- input: `GetAsyncKeyState`/`GetKeyState` through `nxp.input.key_down`, XInput `XInputGetState` through
-  `nxp.input.pad`, and focus helpers
-- `VirtualQuery` from `/proc/self/maps`
+- input: `GetAsyncKeyState` through `nxp.input.key_down`, XInput `XInputGetState` through `nxp.input.pad`, and
+  `GetForegroundWindow`/`GetWindowThreadProcessId` focus queries
+- `VirtualQuery` from `/proc/self/maps`, `GetLastError`/`SetLastError`
 - `BCryptHash` (SHA-256) from `bcrypt.h`
 
 `src/compat/win32_compat.cpp` implements the shim on POSIX. Windows builds do not compile it and keep the Windows
 SDK. Unsupported Win32 APIs remain absent, so a port fails at compile time rather than loading with a broken stub.
+`trinity-compat` checks each imported function in the kernel32/kernelbase, user32, bcrypt, XInput and CRT families
+against this API list. A DLL name alone is not treated as proof: an API such as `KERNEL32.dll!CreateFileW` is listed
+in `missing_shim_imports` and the module is classified `source-recompile`, not `shim-compatible`.
 
 ## 4. Source-porting workflow
 
@@ -124,7 +129,7 @@ Turn Control without a game). No probe/phone-home, daemon or external service is
 ## 7. Real mod results
 
 Environment: Arch Linux x64, GCC 16.2.1, Clang available, CMake/Ninja. No game executable or decoded game data was
-available for these tests.
+present on this machine.
 
 | Mod | DLL inspection | Linux build | Loaded (harness) | Initialized (harness) | Logic tests | Gameplay |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -148,18 +153,18 @@ the same test path. That proves detection, packaging path and loading; it does n
 
 ## 8. Testing and dependencies
 
-Trinity CTest covers `compat_analysis` (synthetic PE32/PE32+, PE32+ shim/GUI/CLR/no-entry, truncated PE and ELF,
-synthetic ELF64 with section/symbol/compiler checks, host artifact selection for dual/DLL-only/wrong-arch/multi-platform
-plugin manifests including qualified `linux-x64` entries and Linux arm64 refusal), `win32_compat_shim`,
-`port_loader_harness` (all eight ports plus the Level-Up Reroll `.sites` file), `notice_demo_host_test` /
-`notice_demo_fallback_host_test`, `nxmod_adapter_api3`–`api7`, and four upstream logic tests. The full suite passed
-27/27 on Linux x64 on 2026-12-17; the full 0.4.0 suite later passed 33/33. Notice rendering on Linux was visually verified on
-21 December 2026 in a native Linux EmblemWeave API 7 window copy (title screen; COMPATIBILITY.md section 2f);
-gameplay and Windows live builds remain unverified here. Python
-tests cover the manifest validator. EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input`
-snapshot readers; setting `NXRT_TEST_REAL_PORT` additionally stages the real One Tend port through the runtime's
-`mods_dll` loader path. Linux release packaging builds `trinity-compat` statically so it runs without a matching
-host libstdc++.
+Trinity CTest covers `compat_analysis` (synthetic PE32/PE32+, PE32+ with covered shim APIs, missing shim APIs and
+GUI/CLR/no-entry cases, separate NRO plugin and script components, truncated PE and ELF, synthetic ELF64 with
+section/symbol/compiler checks, host artifact selection for dual/DLL-only/wrong-arch/multi-platform plugin manifests
+including qualified `linux-x64` entries and Linux arm64 refusal), `win32_compat_shim`, `port_loader_harness` (all
+eight ports plus the Level-Up Reroll `.sites` file), `notice_demo_host_test` / `notice_demo_fallback_host_test`,
+`nxmod_adapter_api3` to `api7`, and four upstream logic tests. The full suite passed 28/28 on Linux x64 on
+2026-12-20. Notice rendering on Linux is covered by EmblemWeave's headless overlay frame test; live gameplay and
+Windows builds remain unverified here. Python tests (36 cases) cover the manifest validator, mod package
+classification, fefw deadline classification and installer checksum, extraction and upgrade protections.
+EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input` snapshot readers; setting
+`NXRT_TEST_REAL_PORT` additionally stages the real One Tend port through the runtime's `mods_dll` loader path.
+Linux release packaging builds `trinity-compat` statically so it runs without a matching host libstdc++.
 
 Dependencies introduced: none. C++17 standard library, `libdl`/pthreads on Linux and the existing zstd/SDL/Vulkan
 host stack; Python standard library for the validator. No Wine/Proton/.NET/Mono, no background daemon, no root or
@@ -173,5 +178,7 @@ system changes, no network access.
   `Trinity.dll` and tests the existing adapter paths unchanged.
 - No PE execution layer; `pe-execution-candidate` is informational only.
 - Managed .NET mods and GUI/COM-heavy mods need native rewrites.
+- The shim API surface is explicit and small. A mod that imports an unsupported Win32 API is reported as
+  `source-recompile` with `missing_shim_imports`; it is not claimed as shim-compatible.
 - Physical Steam Deck testing is still pending.
 - Linux ARM64 is an allowed manifest token and host-arch filter, but no ARM64 mods were built or tested.

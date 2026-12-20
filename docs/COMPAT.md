@@ -1,6 +1,6 @@
 # Trinity Compat: package analysis and compatibility classes
 
-Status: 13 December 2026. This file describes `include/trinity/compat.h`, the engine in `src/compat/` and the
+Status: 20 December 2026. This file describes `include/trinity/compat.h`, the engine in `src/compat/` and the
 `trinity-compat` tool. It is the contract a host reads; the evidence for each claim is named where it is made.
 
 ## 1. What this is, and what it is not
@@ -46,7 +46,8 @@ something a person can act on, while `unsupported` is the end of the line. Every
 | `exefs-code` | A DLL or `.so` under `exefs/` that exports `nxp_get_plugin`, `nxmod_init` or `nxmod_early` | `runtime-integration` |
 | `hook-sites` | A `.sites` file | `build-integration` |
 | `native-plugin` | A `plugin.json` package with its module | `runtime-integration` |
-| `emulator-script` | `.nro`, `.bat`, `.py`, `.sh`, `.exe` and similar | `native-port-required` (`.nro`) or `unsupported` |
+| `emulator-plugin` | An `.nro` plugin for an emulator's plugin loader | `native-port-required` |
+| `emulator-script` | `.bat`, `.py`, `.sh`, `.exe` and similar | `unsupported` |
 | `emulator-config` | `.ini`, `.json`, `.toml` the mod carries | `preparation` |
 | `metadata` | Readme, licence, changelog | `direct`, never installed into the game |
 
@@ -94,7 +95,8 @@ plugin manifest's `hosts` list; `--host-game ID` is accepted for the same purpos
 changes the wording only. `--host-platform` and `--host-arch` override the tool's default (its own build platform),
 and `trinity-compat inspect FILE [--json]` reports one DLL or shared object. The v1 JSON keeps all existing keys and
 appends `host_platform`, `host_arch`, `selected_artifact`, component `platform`/`arch`/`binary_format`/`portability`/
-`portability_reason`/`selected` and the `binaries` array.
+`portability_reason`/`selected` and the `binaries` array. Each `binaries` entry also appends
+`missing_shim_imports`, the imported Win32 APIs with no POSIX shim function.
 
 Exit codes: `0` the package can be installed, `2` it cannot, `1` usage or I/O error.
 

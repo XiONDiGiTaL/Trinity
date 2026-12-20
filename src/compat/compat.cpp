@@ -272,6 +272,7 @@ const char* to_string(ComponentKind kind) {
         case ComponentKind::EmulatorConfig: return "emulator-config";
         case ComponentKind::Metadata: return "metadata";
         case ComponentKind::Unknown: return "unknown";
+        case ComponentKind::EmulatorPlugin: return "emulator-plugin";
     }
     return "unknown";
 }
@@ -689,7 +690,7 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
                 continue;
             }
             if (ext == "nro") {
-                Component& c = slot(package.components, ComponentKind::EmulatorScript);
+                Component& c = slot(package.components, ComponentKind::EmulatorPlugin);
                 c.status = Status::NativePortRequired;
                 c.detail = "an NRO plugin for an emulator's loader";
                 c.reason = "an NRO runs only inside an emulator's plugin loader; the same behaviour needs a native module";
@@ -1107,6 +1108,9 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             case ComponentKind::EmulatorScript:
                 summary << "an emulator-only part";
                 break;
+            case ComponentKind::EmulatorPlugin:
+                summary << "an emulator plugin";
+                break;
             case ComponentKind::EmulatorConfig:
                 summary << "configuration";
                 break;
@@ -1220,7 +1224,8 @@ std::string to_json(const Package& p) {
         arr("dependencies", b.dependencies); out << ", ";
         arr("delay_imports", b.delay_imports); out << ", ";
         arr("actions", b.actions); out << ", ";
-        arr("unsupported", b.unsupported);
+        arr("unsupported", b.unsupported); out << ", ";
+        arr("missing_shim_imports", b.missing_shim_imports);
         out << "}";
     }
     out << "\n  ]\n}\n";

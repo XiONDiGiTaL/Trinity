@@ -98,6 +98,7 @@ struct BinaryReport {
     std::string portability_reason;
     std::vector<std::string> actions;      ///< practical steps, e.g. "recompile from source with Trinity shim"
     std::vector<std::string> unsupported;  ///< exact blockers
+    std::vector<std::string> missing_shim_imports; ///< imported Win32 APIs with no function in the POSIX shim
 };
 
 /// Parse a bounded buffer as PE32, PE32+ or ELF (32/64) without executing or mapping it.
@@ -123,6 +124,7 @@ enum class ComponentKind {
     EmulatorConfig,    ///< emulator configuration the mod depends on
     Metadata,          ///< manifest, readme, licence, changelog
     Unknown,
+    EmulatorPlugin,    ///< an NRO plugin for an emulator's plugin loader
 };
 
 const char* to_string(ComponentKind kind);
