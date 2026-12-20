@@ -15,6 +15,8 @@ The archives include the shared plugin headers, manifest, public documentation a
 
 The Windows DLL and Linux ELF shared object are different binaries. Never rename one to produce the other.
 
+`SHA256SUMS` sits beside the archives. The install helper downloads that file first and refuses an archive whose SHA-256 does not match. After checksum verification, `tools/install_trinity.py` checks every archive path before extraction. It rejects absolute paths, `..` traversal, drive or colon paths, duplicate entries, symlinks, hardlinks and special files. It also enforces per-member and total size limits. Installation refuses symlinks in the payload and copies over the existing folder without removing `.nxp-settings.ini` or other player-added files. A failed archive check stops the install with an explicit error.
+
 ## EmblemWeave
 
 EmblemWeave integrates Trinity into its own Mods and play-mod workflow. Its launcher selects the platform-appropriate runtime artifact and stages it in the existing mod directory. Use EmblemWeave's in-app installation/update path when available. The launcher owns version selection, checksum validation and preservation of user settings.

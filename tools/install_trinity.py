@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -27,6 +28,8 @@ from pathlib import Path, PurePosixPath
 
 REPO = "https://github.com/XiONDiGiTaL/Trinity"
 DEFAULT_VERSION = "0.4.0"
+MAX_MEMBER_BYTES = 256 * 1024 * 1024
+MAX_TOTAL_BYTES = 512 * 1024 * 1024
 
 
 def request_bytes(url: str) -> bytes:
@@ -60,6 +63,8 @@ def checksum_for(text: str, name: str) -> str:
 
 
 def safe_member(name: str) -> PurePosixPath:
+    if not name or "\x00" in name:
+        raise SystemExit(f"unsafe archive path: {name!r}")
     path = PurePosixPath(name.replace("\\", "/"))
     if path.is_absolute() or not path.parts or path.parts[0] in ("", ".") or ".." in path.parts:
         raise SystemExit(f"unsafe archive path: {name}")
@@ -68,30 +73,65 @@ def safe_member(name: str) -> PurePosixPath:
     return path
 
 
+def copy_member(src, dest: Path, budget: list[int], member_name: str) -> None:
+    written = 0
+    with dest.open("wb") as out:
+        while True:
+            chunk = src.read(1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            budget[0] += len(chunk)
+            if written > MAX_MEMBER_BYTES:
+                raise SystemExit(f"archive member is too large: {member_name}")
+            if budget[0] > MAX_TOTAL_BYTES:
+                raise SystemExit("the archive expands beyond the extraction limit")
+            out.write(chunk)
+
+
 def extract(archive: Path, stage: Path) -> Path:
+    seen: set[str] = set()
+    budget = [0]
     if archive.name.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
             for info in z.infolist():
                 path = safe_member(info.filename)
+                key = path.as_posix()
+                if key in seen:
+                    raise SystemExit(f"duplicate archive path: {info.filename}")
+                seen.add(key)
+                mode = info.external_attr >> 16
+                if stat.S_ISLNK(mode):
+                    raise SystemExit(f"unsafe archive link: {info.filename}")
                 if info.is_dir():
                     continue
+                if mode and stat.S_IFMT(mode) not in (0, stat.S_IFREG):
+                    raise SystemExit(f"unsafe archive entry type: {info.filename}")
                 dest = stage.joinpath(*path.parts)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                with z.open(info) as src, dest.open("wb") as out:
-                    shutil.copyfileobj(src, out)
+                with z.open(info) as src:
+                    copy_member(src, dest, budget, info.filename)
     elif archive.name.endswith((".tar.gz", ".tgz")):
         with tarfile.open(archive, "r:gz") as tar:
             for member in tar.getmembers():
                 path = safe_member(member.name)
-                if member.issym() or member.islnk() or not member.isfile():
+                key = path.as_posix()
+                if key in seen:
+                    raise SystemExit(f"duplicate archive path: {member.name}")
+                seen.add(key)
+                if member.issym() or member.islnk():
+                    raise SystemExit(f"unsafe archive link: {member.name}")
+                if member.isdir():
                     continue
+                if not member.isfile():
+                    raise SystemExit(f"unsafe archive entry type: {member.name}")
                 dest = stage.joinpath(*path.parts)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 src = tar.extractfile(member)
                 if src is None:
-                    continue
-                with src, dest.open("wb") as out:
-                    shutil.copyfileobj(src, out)
+                    raise SystemExit(f"archive member cannot be read: {member.name}")
+                with src:
+                    copy_member(src, dest, budget, member.name)
                 if member.name.endswith(".so"):
                     dest.chmod(0o755)
     else:
@@ -133,6 +173,8 @@ def install(payload: Path, mods: Path, force: bool) -> Path:
     # Copy over the old payload but never touch .nxp-settings.ini or any other
     # file the player added to the folder.
     for src in payload.rglob("*"):
+        if src.is_symlink():
+            raise SystemExit(f"refusing to install a symlink from the payload: {src}")
         if not src.is_file():
             continue
         dest = target / src.relative_to(payload)
