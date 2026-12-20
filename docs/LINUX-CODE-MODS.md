@@ -20,7 +20,7 @@ shared objects with mod entry points are `native-linux`; Windows x64 mods are cl
 | Portability class | Meaning | Practical action |
 | --- | --- | --- |
 | `native-linux` | ELF64 shared object; the runtime loads it with `dlopen` | Install as a code mod |
-| `shim-compatible` | Windows x64 mod whose imported DLLs and every imported Win32 API call are covered by the POSIX shim | Recompile upstream source on Linux with `-I include/trinity/win32_compat` and link `trinity_win32_compat` |
+| `shim-compatible` | Windows x64 mod whose imported DLLs and imported Win32 APIs are covered by the POSIX shim (CRT symbols are supplied by the compiler and libc on rebuild, except explicit Windows-only CRT APIs) | Recompile upstream source on Linux with `-I include/trinity/win32_compat` and link `trinity_win32_compat` |
 | `source-recompile` | Windows x64 mod with imports outside the current shim (a missing API, another DLL, or TLS/delay imports) | Port source, extending the shim where needed; inspect `missing_shim_imports` for the exact calls |
 | `pe-execution-candidate` | Windows x64 mod with bounded imports, no TLS/delay imports and <=128 imports | Only an evaluation class; no PE loader exists |
 | `blocked-windows-specific` | No mod entry, GUI/COM DLLs (`gdi32`, `comctl32`, `ole32`, etc.), or .NET CLR metadata | Rewrite the platform-specific code or keep it Windows-only |
@@ -61,7 +61,7 @@ function. Older keys are unchanged.
 `trinity_portable_bind(api)`. A portable mod uses the normal NxModApi entry points; on Linux it gets input and helper
 services from the shim.
 
-`include/trinity/win32_compat/windows.h` and `bcrypt.h` cover the subset used by ported mods:
+`include/trinity/win32_compat/windows.h`, `bcrypt.h` and `xinput.h` cover the subset used by ported mods:
 
 - synchronisation (`SRWLOCK` acquire/release), atomics/interlocked operations (`InterlockedExchange`, `InterlockedOr`)
 - time/tick/module path/process id/local time (`GetTickCount64`, `GetLocalTime`, `GetModuleFileNameA`/`W`,
@@ -70,7 +70,9 @@ services from the shim.
   `FindClose`) with Windows separator normalisation, and `_stricmp`/`_wcsicmp`
 - module/symbol lookup (`LoadLibraryA`, `GetProcAddress`, `FreeLibrary`) for the XInput bridge
 - input: `GetAsyncKeyState` through `nxp.input.key_down`, XInput `XInputGetState` through `nxp.input.pad`, and
-  `GetForegroundWindow`/`GetWindowThreadProcessId` focus queries
+  `GetForegroundWindow`/`GetWindowThreadProcessId` focus queries. `xinput.h` declares `XInputGetState` and the
+  standard `XINPUT_STATE`/`XINPUT_GAMEPAD` layout, and the shim exports the function for both static calls and the
+  `LoadLibraryA`/`GetProcAddress` bridge. Other XInput exports remain absent.
 - `VirtualQuery` from `/proc/self/maps`, `GetLastError`/`SetLastError`
 - `BCryptHash` (SHA-256) from `bcrypt.h`
 
@@ -78,7 +80,11 @@ services from the shim.
 SDK. Unsupported Win32 APIs remain absent, so a port fails at compile time rather than loading with a broken stub.
 `trinity-compat` checks each imported function in the kernel32/kernelbase, user32, bcrypt, XInput and CRT families
 against this API list. A DLL name alone is not treated as proof: an API such as `KERNEL32.dll!CreateFileW` is listed
-in `missing_shim_imports` and the module is classified `source-recompile`, not `shim-compatible`.
+in `missing_shim_imports` and the module is classified `source-recompile`, not `shim-compatible`. CRT imports are
+supplied by the compiler and libc during a source rebuild, except a list of Windows-only CRT APIs such as `_wfopen`
+and `_beginthreadex`, which are rejected into `missing_shim_imports`. user32 GUI imports such as `MessageBoxA` block;
+unimplemented user32 input helpers such as `GetKeyState` are listed in `missing_shim_imports` and classified
+`source-recompile`.
 
 ## 4. Source-porting workflow
 
@@ -160,8 +166,9 @@ including qualified `linux-x64` entries and Linux arm64 refusal), `win32_compat_
 eight ports plus the Level-Up Reroll `.sites` file), `notice_demo_host_test` / `notice_demo_fallback_host_test`,
 `nxmod_adapter_api3` to `api7`, and four upstream logic tests. The full suite passed 28/28 on Linux x64 on
 2026-12-20. Notice rendering on Linux is covered by EmblemWeave's headless overlay frame test; live gameplay and
-Windows builds remain unverified here. Python tests (36 cases) cover the manifest validator, mod package
-classification, fefw deadline classification and installer checksum, extraction and upgrade protections.
+Windows builds remain unverified here. Python tests (37 cases) cover the manifest validator, mod package
+classification, fefw deadline classification and installer checksum, extraction, special-entry, size-limit and
+upgrade protections.
 EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input` snapshot readers; setting
 `NXRT_TEST_REAL_PORT` additionally stages the real One Tend port through the runtime's `mods_dll` loader path.
 Linux release packaging builds `trinity-compat` statically so it runs without a matching host libstdc++.

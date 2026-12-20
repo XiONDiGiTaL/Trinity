@@ -455,6 +455,23 @@ void test_binary_fixtures() {
     check(missing.portability_reason.find("CreateFileW") != std::string::npos, "the portability reason names the missing API");
     check(!missing.unsupported.empty(), "the missing shim API is listed as a blocker");
 
+    const compat::BinaryReport static_xinput = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "XINPUT1_4.dll", "XInputGetState")), "exefs/Pad.dll");
+    check(static_xinput.portability == compat::Portability::ShimCompatible,
+          "a static XInputGetState import is covered by the shim header and export");
+    check(static_xinput.missing_shim_imports.empty(), "static XInputGetState has no missing shim API");
+
+    const compat::BinaryReport crt_ok = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "UCRTBASE.dll", "memcpy")), "exefs/Crt.dll");
+    check(crt_ok.portability == compat::Portability::ShimCompatible, "a standard CRT function is supplied on rebuild");
+
+    const compat::BinaryReport crt_windows = compat::inspect_binary(
+        bytes_of(make_pe(true, "nxmod_init", "UCRTBASE.dll", "_wfopen")), "exefs/WideFile.dll");
+    check(crt_windows.portability == compat::Portability::SourceRecompile,
+          "a Windows-only CRT API needs a source port");
+    check(crt_windows.missing_shim_imports.size() == 1 && crt_windows.missing_shim_imports[0] == "UCRTBASE.dll!_wfopen",
+          "the Windows-only CRT API is named");
+
     const compat::BinaryReport gui = compat::inspect_binary(
         bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "MessageBoxA")), "exefs/Gui.dll");
     check(gui.portability == compat::Portability::BlockedWindowsSpecific, "a USER32 MessageBoxA import is blocked");
@@ -466,8 +483,11 @@ void test_binary_fixtures() {
 
     const compat::BinaryReport missing_user32 = compat::inspect_binary(
         bytes_of(make_pe(true, "nxmod_init", "USER32.dll", "GetKeyState")), "exefs/KeysLegacy.dll");
-    check(missing_user32.portability != compat::Portability::ShimCompatible,
-          "an unimplemented USER32 input API is not called shim-compatible");
+    check(missing_user32.portability == compat::Portability::SourceRecompile,
+          "an unimplemented USER32 input API needs a source port");
+    check(missing_user32.missing_shim_imports.size() == 1 &&
+              missing_user32.missing_shim_imports[0] == "USER32.dll!GetKeyState",
+          "the missing USER32 input API is listed");
 
     const compat::BinaryReport clr = compat::inspect_binary(
         bytes_of(make_pe(true, "nxmod_init", "KERNEL32.dll", "GetTickCount64", true)), "exefs/Managed.dll");

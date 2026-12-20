@@ -4,6 +4,7 @@
 // Linux; it is not used by Windows builds and it never emulates PE loading.
 #include "trinity/win32_compat/windows.h"
 #include "trinity/win32_compat/bcrypt.h"
+#include "trinity/win32_compat/xinput.h"
 #include "trinity/portable_mod.h"
 
 #include <algorithm>
@@ -414,6 +415,10 @@ FARPROC WINAPI GetProcAddress(HMODULE module, LPCSTR name) {
     if (!module || !name) return nullptr;
     if (std::strcmp(name, "XInputGetState") == 0) return reinterpret_cast<FARPROC>(&shim_XInputGetState);
     return nullptr;
+}
+
+DWORD WINAPI XInputGetState(DWORD index, XINPUT_STATE* state) {
+    return shim_XInputGetState(index, state);
 }
 
 BOOL WINAPI FreeLibrary(HMODULE) { return TRUE; }

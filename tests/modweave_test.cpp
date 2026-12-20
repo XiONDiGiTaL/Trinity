@@ -356,12 +356,25 @@ void test_duplicate_key_identity_is_ambiguous() {
     CHECK(mod_result.conflicts.front().kind == mw::ConflictKind::Ambiguous);
     CHECK(mod_result.reason.find("modified asset") != std::string::npos);
 
+    // Two mods can each keep unique keys yet collide after composition; validate must catch it.
+    mw::Asset key_a = base;
+    key_a.bytes[kTable + 0 * kStride + 0] = 0;
+    key_a.bytes[kTable + 0 * kStride + 1] = 0;
+    key_a.bytes[kTable + 0 * kStride + 2] = 0;
+    key_a.bytes[kTable + 0 * kStride + 3] = 4;
+    mw::Asset key_b = base;
+    key_b.bytes[kTable + 2 * kStride + 0] = 0;
+    key_b.bytes[kTable + 2 * kStride + 1] = 0;
+    key_b.bytes[kTable + 2 * kStride + 2] = 0;
+    key_b.bytes[kTable + 2 * kStride + 3] = 4;
+    const auto composed_collision = mw::compose(base, {mod("A", key_a), mod("B", key_b)}, *adapter, {});
+    CHECK(!composed_collision.composed);
+    CHECK(composed_collision.reason.find("composed asset has duplicate record key") != std::string::npos);
+
     // A declared table larger than the asset is rejected instead of read past its end.
     mw::FixedRecordSpec oversized = spec();
     oversized.table_size = base.bytes.size();
-    mw::Diagnostics diag;
     CHECK(!mw::make_fixed_record_adapter(oversized)->probe(base));
-    CHECK(diag.ok);
 }
 
 }  // namespace

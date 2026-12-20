@@ -42,6 +42,20 @@ const char* status_word(compat::Status status) {
     return "cannot be used";
 }
 
+compat::Status inspect_status(compat::Portability portability) {
+    switch (portability) {
+        case compat::Portability::NativeLinux: return compat::Status::Direct;
+        case compat::Portability::ShimCompatible:
+        case compat::Portability::SourceRecompile:
+        case compat::Portability::PeExecutionCandidate: return compat::Status::NativePortRequired;
+        case compat::Portability::BlockedWindowsSpecific:
+        case compat::Portability::FundamentallyIncompatible:
+        case compat::Portability::InsufficientlyUnderstood:
+        case compat::Portability::Unknown: return compat::Status::Unsupported;
+    }
+    return compat::Status::Unsupported;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -60,6 +74,9 @@ int main(int argc, char** argv) {
             compat::Package package;
             package.name = argv[2];
             package.platform = compat::Platform::Native;
+            package.status = inspect_status(report.portability);
+            package.installable = compat::installable(package.status);
+            package.summary = std::string("binary inspection: ") + compat::to_string(report.portability);
             package.binaries.push_back(report);
             std::cout << compat::to_json(package);
         } else {

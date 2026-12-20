@@ -93,9 +93,11 @@ The parsers are total: any byte sequence gives either a valid patch or a reason.
 Options: `--host-build ID` refuses a patch made for another build and names both builds; `--host-id ID` checks a
 plugin manifest's `hosts` list; `--host-game ID` is accepted for the same purpose; `--source folder|archive|gamebanana`
 changes the wording only. `--host-platform` and `--host-arch` override the tool's default (its own build platform),
-and `trinity-compat inspect FILE [--json]` reports one DLL or shared object. The v1 JSON keeps all existing keys and
-appends `host_platform`, `host_arch`, `selected_artifact`, component `platform`/`arch`/`binary_format`/`portability`/
-`portability_reason`/`selected` and the `binaries` array. Each `binaries` entry also appends
+and `trinity-compat inspect FILE [--json]` reports one DLL or shared object. For `inspect --json`, the package
+`status` follows the binary portability: `direct` and installable for `native-linux`, `native-port-required` for a
+Windows shim or source-recompile candidate, and `unsupported` for blocked or unreadable files. The v1 JSON keeps all
+existing keys and appends `host_platform`, `host_arch`, `selected_artifact`, component `platform`/`arch`/`binary_format`/
+`portability`/`portability_reason`/`selected` and the `binaries` array. Each `binaries` entry also appends
 `missing_shim_imports`, the imported Win32 APIs with no POSIX shim function.
 
 Exit codes: `0` the package can be installed, `2` it cannot, `1` usage or I/O error.

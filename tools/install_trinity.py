@@ -96,7 +96,7 @@ def extract(archive: Path, stage: Path) -> Path:
         with zipfile.ZipFile(archive) as z:
             for info in z.infolist():
                 path = safe_member(info.filename)
-                key = path.as_posix()
+                key = path.as_posix().casefold()
                 if key in seen:
                     raise SystemExit(f"duplicate archive path: {info.filename}")
                 seen.add(key)
@@ -115,7 +115,7 @@ def extract(archive: Path, stage: Path) -> Path:
         with tarfile.open(archive, "r:gz") as tar:
             for member in tar.getmembers():
                 path = safe_member(member.name)
-                key = path.as_posix()
+                key = path.as_posix().casefold()
                 if key in seen:
                     raise SystemExit(f"duplicate archive path: {member.name}")
                 seen.add(key)
@@ -169,15 +169,18 @@ def install(payload: Path, mods: Path, force: bool) -> Path:
     if current and bundled and not force and version_tuple(current) >= version_tuple(bundled):
         print(f"kept {target} (installed {current}, release {bundled})")
         return target
-    target.mkdir(parents=True, exist_ok=True)
-    # Copy over the old payload but never touch .nxp-settings.ini or any other
-    # file the player added to the folder.
+    # Check the whole payload before creating or changing the target folder.
+    files: list[tuple[Path, Path]] = []
     for src in payload.rglob("*"):
         if src.is_symlink():
             raise SystemExit(f"refusing to install a symlink from the payload: {src}")
-        if not src.is_file():
-            continue
-        dest = target / src.relative_to(payload)
+        if src.is_file():
+            files.append((src, src.relative_to(payload)))
+    target.mkdir(parents=True, exist_ok=True)
+    # Copy over the old payload but never touch .nxp-settings.ini or any other
+    # file the player added to the folder.
+    for src, rel in files:
+        dest = target / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
     if os.name != "nt":

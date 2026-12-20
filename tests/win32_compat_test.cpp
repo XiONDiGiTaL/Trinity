@@ -13,6 +13,7 @@
 #include "trinity/portable_mod.h"
 #include "trinity/win32_compat/bcrypt.h"
 #include "trinity/win32_compat/windows.h"
+#include "trinity/win32_compat/xinput.h"
 
 namespace {
 
@@ -57,9 +58,8 @@ const void* fake_get_interface(const NxModApi* api, const char* name, uint32_t v
     return nullptr;
 }
 
-struct XPad { uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; };
-struct XState { uint32_t packet; XPad pad; };
-using XInputGetStateFn = uint32_t (WINAPI*)(uint32_t, XState*);
+static_assert(sizeof(XINPUT_GAMEPAD) == 12, "XInput gamepad layout matches the Windows ABI");
+using XInputGetStateFn = DWORD (WINAPI*)(DWORD, XINPUT_STATE*);
 
 std::string hex(const unsigned char* bytes, size_t n) {
     static const char* digits = "0123456789abcdef";
@@ -99,19 +99,23 @@ int main() {
     check(xi != nullptr, "XInput loads when nxp.input.pad is available");
     auto get_state = reinterpret_cast<XInputGetStateFn>(GetProcAddress(xi, "XInputGetState"));
     check(get_state != nullptr, "XInputGetState is exported by the shim");
-    XState state{};
+    XINPUT_STATE state{};
     check(get_state && get_state(0, &state) == ERROR_DEVICE_NOT_CONNECTED, "no pad reads as disconnected like XInput");
     g_pad_connected = true;
     g_pad_buttons = (1u << 0) | (1u << 13) | (1u << 7);   // SOUTH, DPAD_LEFT, LEFT_STICK
     g_pad_axes[4] = 32767;
     g_pad_axes[5] = 32767;
     check(get_state && get_state(0, &state) == 0, "pad 0 is connected");
-    check((state.pad.buttons & 0x1000) != 0, "SOUTH maps to XInput A");
-    check((state.pad.buttons & 0x0004) != 0, "DPAD_LEFT maps to XInput D-pad left");
-    check((state.pad.buttons & 0x0040) != 0, "LEFT_STICK maps to XInput L3");
-    check(state.pad.lt == 255 && state.pad.rt == 255, "full triggers map to 255");
+    check((state.Gamepad.wButtons & XINPUT_GAMEPAD_A) != 0, "SOUTH maps to XInput A");
+    check((state.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) != 0, "DPAD_LEFT maps to XInput D-pad left");
+    check((state.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_THUMB) != 0, "LEFT_STICK maps to XInput L3");
+    check(state.Gamepad.bLeftTrigger == 255 && state.Gamepad.bRightTrigger == 255, "full triggers map to 255");
+    XINPUT_STATE direct{};
+    check(XInputGetState(0, &direct) == 0 && (direct.Gamepad.wButtons & XINPUT_GAMEPAD_A) != 0,
+          "the exported static XInputGetState reads the host pad");
     g_pad_connected = false;
     check(get_state && get_state(0, &state) == ERROR_DEVICE_NOT_CONNECTED, "a disconnected pad returns XInput's error code");
+    check(XInputGetState(0, &direct) == ERROR_DEVICE_NOT_CONNECTED, "static XInputGetState reports a disconnected pad");
     FreeLibrary(xi);
 
     // BCryptHash -> SHA-256 of "abc".

@@ -334,8 +334,18 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
     static const std::set<std::string> kUser32Shim = {
         "getasynckeystate", "getforegroundwindow", "getwindowthreadprocessid",
     };
+    static const std::set<std::string> kUser32InputUnimplemented = {
+        "getkeystate", "getactivewindow", "getfocus", "getkeyboardstate",
+    };
     static const std::set<std::string> kBcryptShim = {"bcrypthash"};
     static const std::set<std::string> kXinputShim = {"xinputgetstate"};
+    static const std::set<std::string> kCrtWindowsOnly = {
+        "_wfopen", "_wfreopen", "_wfsopen", "_wopen", "_wsopen", "_wstat", "_wstat64", "_waccess",
+        "_beginthread", "_beginthreadex", "_endthread", "_endthreadex", "_msize", "_aligned_malloc",
+        "_aligned_free", "_aligned_realloc", "_aligned_recalloc", "_set_se_translator", "_controlfp",
+        "_controlfp_s", "_dupenv_s", "_wdupenv_s", "_get_osfhandle", "_open_osfhandle", "_pipe", "_popen",
+        "_pclose", "_loaddll", "_unloaddll", "_crtdebugreport",
+    };
 
     auto is_crt_dll = [](const std::string& d) {
         static const std::set<std::string> kCrt = {
@@ -345,9 +355,17 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
         if (d.rfind("api-ms-win-crt-", 0) == 0) return true;
         return d.rfind("vcruntime", 0) == 0 || d.rfind("msvcp", 0) == 0;
     };
+    auto is_windows_only_crt = [&](const std::string& fn) {
+        if (kCrtWindowsOnly.count(fn)) return true;
+        static const char* kWindowsOnlyPrefixes[] = {"_spawn", "_wspawn", "_exec", "_wexec"};
+        for (const char* prefix : kWindowsOnlyPrefixes) {
+            if (fn.rfind(prefix, 0) == 0) return true;
+        }
+        return false;
+    };
     auto shim_function_covered = [&](const std::string& d, const std::string& fn) {
         if (fn.empty() || fn[0] == '#') return false;
-        if (is_crt_dll(d)) return true;
+        if (is_crt_dll(d)) return !is_windows_only_crt(fn);
         if (d == "kernel32.dll" || d == "kernelbase.dll" || d.rfind("api-ms-win-core-", 0) == 0) {
             return kKernel32Shim.count(fn) != 0;
         }
@@ -363,21 +381,22 @@ void finish_pe(const uint8_t* data, size_t size, const PeInfo& pe, BinaryReport&
     for (const auto& dep : report.dependencies) {
         const std::string d = lower_copy(dep);
         if (d == "user32.dll") {
-            // The shim covers a small, explicit input/focus subset of user32. Any other user32 import
-            // (windows, dialogs, menus, message boxes) needs a real GUI port.
-            bool all_allowed = true;
+            // The shim covers a small input/focus subset of user32. GUI imports need a real GUI port. A known
+            // input helper with no shim function goes through the missing-API report instead of being called GUI.
             bool saw_any = false;
+            bool gui_import = false;
             for (const auto& imp : report.imports) {
                 const size_t bang = imp.find('!');
                 if (bang == std::string::npos) continue;
                 if (lower_copy(imp.substr(0, bang)) != "user32.dll") continue;
                 saw_any = true;
-                if (!kUser32Shim.count(lower_copy(imp.substr(bang + 1)))) all_allowed = false;
+                const std::string fn = lower_copy(imp.substr(bang + 1));
+                if (kUser32Shim.count(fn) == 0 && kUser32InputUnimplemented.count(fn) == 0) gui_import = true;
             }
-            if (all_allowed && saw_any) {
-                allowed.push_back(dep);
-            } else {
+            if (!saw_any || gui_import) {
                 blocked.push_back(dep);
+            } else {
+                allowed.push_back(dep);
             }
             continue;
         }

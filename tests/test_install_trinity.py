@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from tools import install_trinity as inst
 
@@ -70,6 +71,12 @@ class ExtractTests(unittest.TestCase):
                 z.writestr("TrinityCore/plugin.json", "{}")
             cases["duplicate"] = (duplicate, "duplicate archive path")
 
+            case_duplicate = root / "case-duplicate.zip"
+            with zipfile.ZipFile(case_duplicate, "w") as z:
+                z.writestr("TrinityCore/plugin.json", "{}")
+                z.writestr("TrinityCore/Plugin.json", "{}")
+            cases["case-duplicate"] = (case_duplicate, "duplicate archive path")
+
             link = root / "link.zip"
             with zipfile.ZipFile(link, "w") as z:
                 info = zipfile.ZipInfo("TrinityCore/link")
@@ -118,6 +125,42 @@ class ExtractTests(unittest.TestCase):
                         inst.extract(bad, bad_stage)
                     self.assertIn("unsafe archive link", str(caught.exception))
 
+    def test_limits_and_special_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            fifo_zip = root / "fifo.zip"
+            with zipfile.ZipFile(fifo_zip, "w") as z:
+                info = zipfile.ZipInfo("TrinityCore/fifo")
+                info.external_attr = (stat.S_IFIFO | 0o600) << 16
+                z.writestr(info, "")
+            stage = root / "stage-fifo-zip"
+            stage.mkdir()
+            with self.assertRaises(SystemExit) as caught:
+                inst.extract(fifo_zip, stage)
+            self.assertIn("unsafe archive entry type", str(caught.exception))
+
+            fifo_tar = root / "fifo.tar.gz"
+            with tarfile.open(fifo_tar, "w:gz") as tar:
+                member = tarfile.TarInfo("TrinityCore/fifo")
+                member.type = tarfile.FIFOTYPE
+                tar.addfile(member)
+            tar_stage = root / "stage-fifo-tar"
+            tar_stage.mkdir()
+            with self.assertRaises(SystemExit) as caught:
+                inst.extract(fifo_tar, tar_stage)
+            self.assertIn("unsafe archive entry type", str(caught.exception))
+
+            big_zip = root / "big.zip"
+            with zipfile.ZipFile(big_zip, "w") as z:
+                z.writestr("TrinityCore/plugin.json", "0123456789abcdef")
+            big_stage = root / "stage-big"
+            big_stage.mkdir()
+            with mock.patch.object(inst, "MAX_MEMBER_BYTES", 8):
+                with self.assertRaises(SystemExit) as caught:
+                    inst.extract(big_zip, big_stage)
+            self.assertIn("too large", str(caught.exception))
+
 
 class InstallTests(unittest.TestCase):
     def test_install_preserves_settings_and_refuses_downgrade(self):
@@ -160,9 +203,12 @@ class InstallTests(unittest.TestCase):
             outside.write_text("secret", encoding="utf-8")
             os.symlink(outside, payload / "leak.txt")
             mods = root / "mods"
-            mods.mkdir()
+            write_file(mods / "TrinityCore" / "plugin.json", '{"version":"0.2.0"}')
             with self.assertRaises(SystemExit):
                 inst.install(payload, mods, force=True)
+            # The target is checked before any file is replaced.
+            self.assertEqual((mods / "TrinityCore" / "plugin.json").read_text(encoding="utf-8"), '{"version":"0.2.0"}')
+            self.assertFalse((mods / "TrinityCore" / "leak.txt").exists())
 
 
 class VersionTests(unittest.TestCase):
