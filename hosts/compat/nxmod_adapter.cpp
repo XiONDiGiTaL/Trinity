@@ -68,7 +68,11 @@ bool g_frame_available = false;
 bool g_notice_available = false;
 const NxpNoticeApi* g_native_notice = nullptr;
 bool g_initialized = false;
+bool g_host_ready = false;
+bool g_shutting_down = false;
+bool g_atexit_registered = false;
 
+std::mutex g_state_mu;
 std::mutex g_settings_mu;
 std::map<std::string, std::string> g_settings;
 
@@ -367,15 +371,18 @@ const NxpNoticeApi* validate_native_notice(const void* raw) {
 void notice_post(int level, const char* text) {
     if (!text || !*text) return;
     if (level < NXP_LOG_ERROR || level > NXP_NOTICE_SUCCESS) level = NXP_LOG_INFO;
+    // Holding the state lock across the host callback makes a concurrent
+    // shutdown wait for an in-flight post, then clear the pointers. Every post
+    // after shutdown starts is a safe no-op through this table or a stale copy.
+    std::lock_guard<std::mutex> lock(g_state_mu);
+    if (!g_host_ready || g_shutting_down || !g_api) return;
     if (native_notice_available()) {
         g_api->notice(g_api, level, text);
         return;
     }
     if (g_native_notice && g_native_notice->post) {
         g_native_notice->post(level, text);
-        return;
     }
-    host_log(nullptr, NXP_LOG_WARN, "this host has no on-screen notification interface; notice not shown");
 }
 
 NxpUiApi g_ui{};
@@ -385,7 +392,41 @@ NxpFrameApi g_frame_api{};
 NxpHostInfoApi g_host_info{};
 NxpNoticeApi g_notice_api{};
 
+// Single clearing path for descriptor rejection, declined/failed init and
+// shutdown. Callers hold g_state_mu when other threads could observe state.
+void clear_host_state() {
+    g_api = nullptr;
+    g_desc = nullptr;
+    g_native_notice = nullptr;
+    g_plugin_dir.clear();
+    g_host_id.clear();
+    g_host_name.clear();
+    g_host_version.clear();
+    g_ui_available = false;
+    g_input_available = false;
+    g_capture_available = false;
+    g_render_available = false;
+    g_graphics_available = false;
+    g_settings_available = false;
+    g_files_available = false;
+    g_frame_available = false;
+    g_notice_available = false;
+    g_host_ready = false;
+    g_shutting_down = false;
+    g_host = {};
+    g_ui = {};
+    g_settings_api = {};
+    g_files_api = {};
+    g_frame_api = {};
+    g_host_info = {};
+    {
+        std::lock_guard<std::mutex> lock(g_settings_mu);
+        g_settings.clear();
+    }
+}
+
 const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t version) {
+    if (!g_host_ready) return nullptr;
     if (!name) return nullptr;
     if (std::strcmp(name, TRINITY_REGISTRY_INTERFACE) == 0) {
         if (version > TRINITY_REGISTRY_VERSION) return nullptr;
@@ -478,23 +519,20 @@ void build_host(NxpHostApi* host) {
 }
 
 void shutdown_once() {
-    if (!g_initialized) return;
-    g_initialized = false;
-    if (g_desc && g_desc->shutdown) g_desc->shutdown();
+    const NxpPluginDesc* desc = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        if (!g_initialized) return;
+        g_initialized = false;
+        g_shutting_down = true;
+        desc = g_desc;
+    }
+    if (desc && desc->shutdown) desc->shutdown();
     // Drop every retained host pointer after the plugin ran its shutdown. A
     // host that still holds an old callback cannot make the adapter call into a
     // torn-down runtime; later notice calls have no interface to reach.
-    g_native_notice = nullptr;
-    g_notice_available = false;
-    g_ui_available = false;
-    g_settings_available = false;
-    g_files_available = false;
-    g_frame_available = false;
-    g_input_available = false;
-    g_capture_available = false;
-    g_render_available = false;
-    g_graphics_available = false;
-    g_api = nullptr;
+    std::lock_guard<std::mutex> lock(g_state_mu);
+    clear_host_state();
 }
 
 // The layout of NxpUiCanvas v1 is intentionally a copy of NxModUi v4. These
@@ -534,14 +572,20 @@ NXMOD_EXPORT int nxmod_early(const NxModApi* api, const char* mod_dir) {
     if (!api || !mod_dir || !*mod_dir) return 1;
     if (api->size < sizeof(uint32_t) * 2) return 1;
 
-    g_api = api;
-    g_native_notice = nullptr;
-    g_plugin_dir = mod_dir;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        clear_host_state();
+        g_api = api;
+        g_plugin_dir = mod_dir;
+        g_host_ready = true;
+    }
     detect_host();
 
     const NxpPluginDesc* desc = nxp_get_plugin(NXP_ABI_VERSION);
     if (!desc || desc->abi_version != NXP_ABI_VERSION || desc->size < NXP_PLUGIN_DESC_V1_SIZE || !desc->init) {
         host_log(nullptr, NXP_LOG_ERROR, "plugin does not export a compatible nxp_get_plugin descriptor");
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        clear_host_state();
         return 1;
     }
     g_desc = desc;
@@ -553,6 +597,8 @@ NXMOD_EXPORT int nxmod_early(const NxModApi* api, const char* mod_dir) {
         const int rc = desc->early(&g_host);
         if (rc != NXP_OK) {
             host_log(nullptr, NXP_LOG_WARN, "plugin declined during nxmod_early");
+            std::lock_guard<std::mutex> lock(g_state_mu);
+            clear_host_state();
             return 1;
         }
     }
@@ -564,15 +610,21 @@ NXMOD_EXPORT int nxmod_init(const NxModApi* api, const char* mod_dir) {
     if (!api || !mod_dir || !*mod_dir) return 1;
     if (api->size < sizeof(uint32_t) * 2) return 1;
 
-    g_api = api;
-    g_native_notice = nullptr;
-    g_plugin_dir = mod_dir;
-    g_initialized = false;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        clear_host_state();
+        g_api = api;
+        g_plugin_dir = mod_dir;
+        g_initialized = false;
+        g_host_ready = true;
+    }
     detect_host();
 
     const NxpPluginDesc* desc = nxp_get_plugin(NXP_ABI_VERSION);
     if (!desc || desc->abi_version != NXP_ABI_VERSION || desc->size < NXP_PLUGIN_DESC_V1_SIZE || !desc->init) {
         host_log(nullptr, NXP_LOG_ERROR, "plugin does not export a compatible nxp_get_plugin descriptor");
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        clear_host_state();
         return 1;
     }
     g_desc = desc;
@@ -586,11 +638,19 @@ NXMOD_EXPORT int nxmod_init(const NxModApi* api, const char* mod_dir) {
     const int rc = desc->init(&g_host);
     if (rc != NXP_OK) {
         host_log(nullptr, NXP_LOG_ERROR, "plugin initialization failed");
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        clear_host_state();
         return 1;
     }
 
-    g_initialized = true;
-    std::atexit(&shutdown_once);
+    {
+        std::lock_guard<std::mutex> lock(g_state_mu);
+        g_initialized = true;
+    }
+    if (!g_atexit_registered) {
+        g_atexit_registered = true;
+        std::atexit(&shutdown_once);
+    }
     return 0;
 }
 

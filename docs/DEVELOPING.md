@@ -20,7 +20,7 @@ static void tell(const NxpHostApi* host, const NxpNoticeApi* notice, int level, 
 tell(host, notice, NXP_LOG_INFO, "Feature enabled.");
 ```
 
-An NxModApi 7 mod may call `api->notice(api, NX_LOG_INFO, "...")` after
+An NxModApi 7 mod may call `api->notice(api, NXP_LOG_INFO, "...")` after
 checking `api->version >= 7` and
 `api->size >= offsetof(NxModApi, notice) + sizeof(api->notice)`.
 
@@ -112,7 +112,7 @@ missing capability is normal, not a fatal error.
 - Never reorder or remove existing `NxModApi` members. New members are appended
   and guarded by both `api->version` and `api->size` (or by a named interface
   through `get_interface`).
-- A mod compiled against NxModApi 3, 4 or 6 continues to load without
+- A mod compiled against NxModApi 3, 4, 5 or 6 continues to load without
   recompilation on newer hosts. A newer mod on an older host must fall back:
   check the capability, use `log` when `notice` is absent, and decline cleanly
   if a required hook or memory layout is missing.
@@ -169,7 +169,7 @@ init.
 ## 8. Compatibility and host support notes
 
 Existing NxModApi members are append-only and preserved: a mod built for
-version 3, 4 or 6 loads on version 7 without recompilation. NxModApi 7 adds the
+version 3, 4, 5 or 6 loads on version 7 without recompilation. NxModApi 7 adds the
 `notice` callback after `get_interface`; NXP exposes the same host-owned service
 as `nxp.notice` version 1 and `NXP_CAP_NOTICE`. The compatibility adapter
 size-checks every appended NxModApi member and validates a native `nxp.notice`

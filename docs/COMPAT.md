@@ -193,7 +193,7 @@ rather than with its provider string. Every other provider is refused there with
 | Eight real mod DLLs inspected without execution | C, R | `trinity-compat inspect` in `docs/LINUX-CODE-MODS.md` section 7 |
 | Eight Linux source ports compiled, loaded and entered with a synthetic host | C, L, I | `port_loader_harness`; also loaded through EmblemWeave's runtime loader test one by one (loaded/waiting, no error) on 2026-12-17; no game data, so not gameplay-verified |
 | Linux Trinity Core build carries NxModApi 7 notice forwarding and plugin notice test button | C, R | `ctest` 27/27; `nxmod_adapter_api7`, `notice_demo_host_test`, `notice_demo_fallback_host_test`; rebuilt `libTrinity.so` copied to EmblemWeave assets |
-| Windows Trinity build | N | Not built on the audit machine (no Windows SDK/compiler); checked-in DLL is legacy 0.3.0 |
+| Windows Trinity build | N | Not built in the Linux verification environment (no Windows SDK/compiler); checked-in DLL is legacy 0.3.0 |
 | EmblemWeave shows the same answer | C, R | `EmblemWeave --compat PATH` on the same three folders |
 | Windows build | N | Not built here |
 | A package documented as fefw-recomp compatible, end to end | N | The patch build id matches the host build, but no build was run |

@@ -226,6 +226,12 @@ against an NxModApi 7 header and checks the runtime's declared size before
 reading any appended member, so the same build remains compatible with API 3–6
 hosts.
 
+Trinity's tests allocate NxModApi and native table fixtures to their exact
+declared sizes, so AddressSanitizer catches any read past `api->size`, and cover
+forwarding under duplicate, priority, flood and concurrent-shutdown calls. Queue
+coalescing, per-owner caps and expiry remain host-owned; EmblemWeave covers those
+in its own `tests/test_mod_notice.cpp`, and Trinity does not duplicate the queue.
+
 **Remaining host-side requirement:** ObeliskChamber and fefw-recomp currently
 cannot show notices. Installing Trinity on either host does not add an overlay.
 Each needs a native host implementation (API 7 `notice` or a compatible native

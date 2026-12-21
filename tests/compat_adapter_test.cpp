@@ -8,6 +8,7 @@
 #include "trinity/registry.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -76,6 +77,7 @@ int g_native_input = 0;
 int g_native_render = 0;
 int g_native_graphics = 0;
 bool g_native_notice_present = true;
+const NxpNoticeApi* g_native_notice_ptr = nullptr;
 
 std::mutex g_notice_mu;
 int g_notice_calls = 0;
@@ -115,7 +117,7 @@ const void* fake_get_interface(const NxModApi*, const char* name, uint32_t versi
     // adapter validates and forwards to the native table. A v7 host gets the
     // adapter table so attribution goes through its per-mod notice function.
     if (g_native_notice_present && name && std::strcmp(name, NXP_INTERFACE_NOTICE) == 0 && version <= 1) {
-        return &g_native_notice;
+        return g_native_notice_ptr ? g_native_notice_ptr : &g_native_notice;
     }
     return nullptr;
 }
@@ -165,6 +167,78 @@ void make_api(NxModApi& api, uint32_t version, size_t size_override = 0) {
     if (version >= 7) api.notice = &fake_notice;
 }
 
+// An NxModApi table with exactly the declared number of bytes, so ASan catches
+// any read past api.size instead of seeing a full-sized C++ object with a
+// lowered size field. Fields beyond the declared size are not written.
+struct ExactApi {
+    void* storage = nullptr;
+    NxModApi* api = nullptr;
+    size_t bytes = 0;
+
+    explicit ExactApi(uint32_t version, size_t size_override = 0) {
+        static_assert(alignof(NxModApi) <= alignof(std::max_align_t), "NxModApi alignment");
+        bytes = size_override ? size_override : api_size_for(version);
+        storage = ::operator new(bytes);
+        std::memset(storage, 0, bytes);
+        api = static_cast<NxModApi*>(storage);
+        auto put = [&](size_t offset, const void* src, size_t size) {
+            if (offset <= bytes && size <= bytes - offset) {
+                std::memcpy(static_cast<unsigned char*>(storage) + offset, src, size);
+            }
+        };
+        const uint32_t v = version;
+        put(offsetof(NxModApi, version), &v, sizeof(v));
+        const uint32_t declared = static_cast<uint32_t>(bytes);
+        put(offsetof(NxModApi, size), &declared, sizeof(declared));
+        const char* game = "fefw";
+        put(offsetof(NxModApi, game_id), &game, sizeof(game));
+        auto log_fn = &fake_log;
+        put(offsetof(NxModApi, log), &log_fn, sizeof(log_fn));
+        auto frame_fn = &fake_on_frame;
+        put(offsetof(NxModApi, on_frame), &frame_fn, sizeof(frame_fn));
+        auto read_fn = &fake_read;
+        put(offsetof(NxModApi, read_file), &read_fn, sizeof(read_fn));
+        auto write_fn = &fake_write;
+        put(offsetof(NxModApi, write_file), &write_fn, sizeof(write_fn));
+        if (version >= 4) {
+            auto panel_fn = &fake_add_panel;
+            put(offsetof(NxModApi, add_panel), &panel_fn, sizeof(panel_fn));
+            auto visible_fn = &fake_panel_visible;
+            put(offsetof(NxModApi, panel_visible), &visible_fn, sizeof(visible_fn));
+        }
+        if (version >= 6) {
+            auto lookup_fn = &fake_get_interface;
+            put(offsetof(NxModApi, get_interface), &lookup_fn, sizeof(lookup_fn));
+        }
+        if (version >= 7) {
+            auto notice_fn = &fake_notice;
+            put(offsetof(NxModApi, notice), &notice_fn, sizeof(notice_fn));
+        }
+    }
+    ~ExactApi() { ::operator delete(storage); }
+    ExactApi(const ExactApi&) = delete;
+    ExactApi& operator=(const ExactApi&) = delete;
+};
+
+// A native notice table allocated to exactly its declared short size; the
+// validator may read size, but must not read version or post.
+struct ExactShortNoticeTable {
+    void* storage = nullptr;
+    NxpNoticeApi* table = nullptr;
+    size_t bytes = 0;
+
+    explicit ExactShortNoticeTable(uint32_t declared_size) {
+        bytes = declared_size < sizeof(uint32_t) ? sizeof(uint32_t) : declared_size;
+        storage = ::operator new(bytes);
+        std::memset(storage, 0, bytes);
+        table = static_cast<NxpNoticeApi*>(storage);
+        std::memcpy(storage, &declared_size, sizeof(declared_size));
+    }
+    ~ExactShortNoticeTable() { ::operator delete(storage); }
+    ExactShortNoticeTable(const ExactShortNoticeTable&) = delete;
+    ExactShortNoticeTable& operator=(const ExactShortNoticeTable&) = delete;
+};
+
 void reset_state() {
     g_files.clear();
     g_panel_fn = nullptr;
@@ -172,6 +246,7 @@ void reset_state() {
     g_frame_fn = nullptr;
     g_frame_user = nullptr;
     g_native_notice_present = true;
+    g_native_notice_ptr = nullptr;
     g_native_notice = {sizeof(NxpNoticeApi), 1, &fake_native_notice_post};
     {
         std::lock_guard<std::mutex> lock(g_notice_mu);
@@ -213,8 +288,9 @@ const NxModApi* last_notice_api() {
 bool run_version(uint32_t version) {
     reset_state();
 
-    NxModApi api{};
-    make_api(api, version);
+    ExactApi exact_api(version);
+    NxModApi& api = *exact_api.api;
+    const NxpNoticeApi* notice_before_shutdown = nullptr;
 
     constexpr const char* kModDir = "C:/trinity-test/probe";
     if (!check(nxmod_init(&api, kModDir) == 0, "nxmod_init should succeed")) return false;
@@ -272,6 +348,7 @@ bool run_version(uint32_t version) {
     }
     if (version >= 7) {
         const auto* notice = static_cast<const NxpNoticeApi*>(host->get_interface(host, NXP_INTERFACE_NOTICE, 1));
+        notice_before_shutdown = notice;
         if (!check(notice != nullptr && notice != &g_native_notice && notice->size >= NXP_NOTICE_API_V1_SIZE &&
                        notice->version == 1 && notice->post != nullptr,
                    "a v7 host gets the adapter nxp.notice table for attribution")) return false;
@@ -404,6 +481,14 @@ bool run_version(uint32_t version) {
     if (!check(probe_shutdown_count() == 1, "a repeated nxmod_shutdown is a safe no-op")) return false;
     if (!check(host->get_interface(host, NXP_INTERFACE_NOTICE, 1) == nullptr,
                "the adapter does not hand out a notice table after shutdown")) return false;
+    if (!check(host->get_interface(host, NXP_INTERFACE_NXMOD, 1) == nullptr &&
+                   host->get_interface(host, NXP_INTERFACE_UI, 1) == nullptr,
+               "shutdown clears all retained adapter interface lookups")) return false;
+    if (version >= 7) {
+        const int calls = notice_calls();
+        notice_before_shutdown->post(NXP_LOG_ERROR, "stale table call");
+        if (!check(notice_calls() == calls, "a stale notice table call after shutdown is a no-op")) return false;
+    }
 
     return true;
 }
@@ -411,6 +496,7 @@ bool run_version(uint32_t version) {
 // Extra notice edge cases that need a fresh adapter initialization.
 bool run_notice_edges(uint32_t version) {
     auto init_with = [&](NxModApi& api) -> bool {
+        nxmod_shutdown();
         probe_reset();
         constexpr const char* kModDir = "C:/trinity-test/probe";
         return nxmod_init(&api, kModDir) == 0;
@@ -428,9 +514,11 @@ bool run_notice_edges(uint32_t version) {
                        (host->capabilities & NXP_CAP_NOTICE) == 0,
                    "v6 without native nxp.notice withholds capability and interface")) return false;
 
-        // Invalid native tables: too small, wrong version, null callback.
+        // Invalid native tables: too small (allocated to exactly that size),
+        // wrong version, null callback.
         reset_state();
-        g_native_notice = {static_cast<uint32_t>(NXP_NOTICE_API_V1_SIZE - 4), 1, &fake_native_notice_post};
+        ExactShortNoticeTable short_notice(static_cast<uint32_t>(NXP_NOTICE_API_V1_SIZE - 4));
+        g_native_notice_ptr = short_notice.table;
         make_api(api, 6);
         if (!check(init_with(api), "v6 init with undersized native table")) return false;
         host = probe_host();
@@ -457,12 +545,11 @@ bool run_notice_edges(uint32_t version) {
                    "a native nxp.notice table with a null post callback is rejected")) return false;
 
         // A v6 host whose declared table size stops before get_interface must
-        // not have that appended member read or called.
+        // not have that appended member read or called. The allocation ends at
+        // api_size_for(5), so ASan catches an out-of-bounds read.
         reset_state();
-        NxModApi short_api{};
-        make_api(short_api, 6, api_size_for(5));
-        short_api.get_interface = &fake_get_interface;   // present in memory, outside api.size
-        if (!check(init_with(short_api), "v6 init with API 5-sized table")) return false;
+        ExactApi short_api(6, api_size_for(5));
+        if (!check(init_with(*short_api.api), "v6 init with API 5-sized table")) return false;
         host = probe_host();
         if (!check(host->get_interface(host, NXP_INTERFACE_NOTICE, 1) == nullptr &&
                        (host->capabilities & NXP_CAP_NOTICE) == 0 &&
@@ -471,13 +558,13 @@ bool run_notice_edges(uint32_t version) {
     }
 
     if (version == 7) {
-        // A v7 callback present in memory but outside api.size must not count.
+        // A v7 table whose declared size stops before notice is allocated only
+        // to the API 6 size, so ASan catches an out-of-bounds notice read.
         reset_state();
         g_native_notice_present = false;
         NxModApi api{};
-        make_api(api, 7, api_size_for(6));
-        api.notice = &fake_notice;
-        if (!check(init_with(api), "v7 init with API 6-sized table")) return false;
+        ExactApi truncated_api(7, api_size_for(6));
+        if (!check(init_with(*truncated_api.api), "v7 init with API 6-sized table")) return false;
         const NxpHostApi* host = probe_host();
         if (!check(host->get_interface(host, NXP_INTERFACE_NOTICE, 1) == nullptr &&
                        (host->capabilities & NXP_CAP_NOTICE) == 0,
@@ -554,18 +641,47 @@ bool run_notice_edges(uint32_t version) {
         if (!check(failures.load() == 0, "concurrent calls keep the original per-mod api pointer")) return false;
         if (!check(notice_calls() == kThreads * kPerThread,
                    "concurrent calls reach the host callback without loss")) return false;
+
+        // Shutdown while a worker is still posting must wait for the in-flight
+        // callback and make every later post a safe no-op.
+        reset_state();
+        g_native_notice_present = false;
+        make_api(api, 7);
+        if (!check(init_with(api), "v7 init for shutdown race")) return false;
+        host = probe_host();
+        notice = static_cast<const NxpNoticeApi*>(host->get_interface(host, NXP_INTERFACE_NOTICE, 1));
+        if (!check(notice != nullptr, "v7 notice table for shutdown race")) return false;
+        std::atomic<bool> stop_posting{false};
+        std::thread poster([&] {
+            while (!stop_posting.load()) notice->post(NXP_LOG_INFO, "teardown race");
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        nxmod_shutdown();
+        stop_posting.store(true);
+        poster.join();
+        if (!check(probe_shutdown_count() == 1, "concurrent shutdown runs plugin shutdown once")) return false;
+        const int settled_calls = notice_calls();
+        notice->post(NXP_LOG_ERROR, "after shutdown");
+        if (!check(notice_calls() == settled_calls, "notice posts after shutdown are no-ops")) return false;
     }
 
-    // A plugin that declines initialization must fail nxmod_init and must not
-    // register shutdown; no notice callback is called on its behalf.
+    // A plugin that declines initialization must fail nxmod_init, clear all
+    // retained host/interface pointers and not register shutdown. The host
+    // table starts with a valid notice interface so stale state would be visible.
+    nxmod_shutdown();
     reset_state();
-    g_native_notice_present = false;
     probe_set_decline(1);
     NxModApi api{};
     make_api(api, version);
     if (!check(nxmod_init(&api, "C:/trinity-test/probe") == 1, "declined initialization fails nxmod_init")) return false;
     if (!check(probe_init_count() == 1 && probe_shutdown_count() == 0, "declined init is not marked initialized")) return false;
     if (!check(notice_calls() == 0, "declined plugin does not submit notices")) return false;
+    const NxpHostApi* declined_host = probe_host();
+    if (!check(declined_host && declined_host->get_interface &&
+                   declined_host->get_interface(declined_host, NXP_INTERFACE_NOTICE, 1) == nullptr &&
+                   declined_host->get_interface(declined_host, NXP_INTERFACE_NXMOD, 1) == nullptr &&
+                   declined_host->get_interface(declined_host, NXP_INTERFACE_UI, 1) == nullptr,
+               "declined init clears retained notice, host and UI state")) return false;
     nxmod_shutdown();
     if (!check(probe_shutdown_count() == 0, "shutdown is not called for a declined plugin")) return false;
     probe_set_decline(0);
