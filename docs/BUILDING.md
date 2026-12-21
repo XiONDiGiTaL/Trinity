@@ -1,8 +1,8 @@
 # Building and testing Trinity
 
-These instructions are for contributors to Trinity and for host developers who want to build the plugin from source. Launchers and end users should consume the prebuilt [release artifacts](INSTALL.md) instead.
+These instructions are for contributors maintaining Trinity for EmblemWeave, fefw-recomp and ObeliskChamber. They are not a guide for unrelated projects to embed or independently integrate Trinity. End users should use their launcher's supported installation path and the prebuilt [release artifacts](INSTALL.md).
 
-The public ABIs are [include/nxp/nxp.h](../include/nxp/nxp.h) and the optional [include/trinity/registry.h](../include/trinity/registry.h). A native host needs only those headers; the compatibility adapter additionally compiles against public host headers from an EmblemWeave checkout. [`docs/REGISTRY.md`](REGISTRY.md) is the registry guide.
+The public ABIs are [include/nxp/nxp.h](../include/nxp/nxp.h) and the optional [include/trinity/registry.h](../include/trinity/registry.h). The compatibility adapter compiles against current public host headers from an EmblemWeave checkout. [`docs/REGISTRY.md`](REGISTRY.md) is the registry guide.
 
 ## Windows x64
 
@@ -33,7 +33,7 @@ Trinity/build/registry_test.exe
 Trinity/build/registry_module_test.exe
 ```
 
-The compatibility adapter compiles against `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` from an EmblemWeave API 7 checkout (`v0.1.48-beta.1` or later). Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` when the checkout is elsewhere. Configuration fails if the selected `mod_api.h` declares `NXMOD_API_VERSION` below 7, so a stale API 6 external checkout cannot silently build without the notice callback. `tools/build-windows.ps1` assumes the default sibling layout.
+The compatibility adapter compiles against `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` from the current EmblemWeave API 7 headers. This is a build-time dependency so Trinity can recognize the newest appended callback; it does not impose API 7 on the other launchers. At runtime, the adapter checks the host's actual API version and declared structure size before accessing appended members, preserving compatibility with API 3, 4, 5 and 6 hosts. Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` when the EmblemWeave checkout is elsewhere. `tools/build-windows.ps1` assumes the default sibling layout.
 
 ## Linux x64
 
@@ -86,7 +86,7 @@ python Trinity/tools/validate_plugin.py Trinity/plugins/trinity_core/plugin.json
 python -m unittest discover -s Trinity/tests -p "test_*.py"
 ```
 
-The source tree has `plugin.json` but not the built DLLs beside it, so the validator runs with `--allow-missing-entry` for the metadata check. Run it without that flag against an extracted release to verify the entry files are present.
+The source tree has `plugin.json` but not the built DLLs beside it, so the validator runs with `--allow-missing-entry` for the metadata check. Run it without that flag against an extracted release to verify the entry files are present. Keep the simulated API 3, 4, 5 and 6 table tests: they are the regression barrier that prevents the API 7 build header from becoming a runtime requirement.
 
 The C++ host harness loads the plugin, supplies an NXP host with the service interfaces the test implements, checks discovery and panel registration (including the registry section), exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. `notice_demo_host_test` checks info, warning, error, success, buffer reuse and the joined background worker through a real `nxp.notice` table; `notice_demo_fallback_host_test` checks every severity logged instead, and that shutdown while the worker is active prevents late calls. `trinity_core_notice_test` presses Test notice against a valid interface; `trinity_core_notice_fallback_test`, `trinity_core_notice_bad_size_test`, `trinity_core_notice_bad_version_test` and `trinity_core_notice_null_post_test` check unavailable/invalid tables and logging fallback. The `registry_state_machine` test covers the registry API directly. The `registry_cross_module` test loads `Trinity`, a separate provider module and a separate consumer module, then exercises missing-Trinity retry, early registration, lookup, size/version validation, rejection and withdrawal. Five compatibility-adapter cases run against simulated `NxModApi` 3, 4, 5, 6 and 7 tables whose declared sizes match each API version; they cover native registry forwarding, v7 notice attribution, native notice table validation (short size, version 0, null callback), truncated v7 tables, unknown severity, null/empty text, UTF-8, duplicate/priority forwarding order, concurrent callers, declined init and `nxmod_shutdown`. Windows and Linux run the same cases plus Linux-only Win32-port and `dlopen` cache tests; [COMPATIBILITY.md](COMPATIBILITY.md) section 2c lists the registered set.
 
