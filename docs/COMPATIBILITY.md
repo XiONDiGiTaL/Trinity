@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Status: 30 November 2026. The public claims in the README and the launcher catalog must match this file. The launcher descriptions in section 4 were checked against the EmblemWeave source on 8 December 2026.
+Status: 21 December 2026. The public claims in the README and the launcher catalog must match this file. The notice rows in section 2e were checked against the public headers and runtime source of all three hosts on 21 December 2026; the launcher descriptions in section 4 were checked against the EmblemWeave source on 8 December 2026.
 
 ## 1. Evidence levels
 
@@ -24,7 +24,7 @@ Compilation is not loading. Loading is not rendering. Rendering is not gameplay.
 | --- | --- | --- | --- |
 | Source inspected | S, full checkout at `c302f0a` | S, v0.2.13 tag and current master | S, current 0.3.2 source |
 | Package inspected | S, development build | P | P |
-| `NXMOD_API_VERSION` | 4 in the 0.2.0 runs; 6 in the 30 November 2026 installed runtime | 3 in the packaged 0.2.13; 6 on upstream master | 5 |
+| `NXMOD_API_VERSION` | 7 in the `v0.1.48-beta.1`/current source; 6 in the installed runtime used for the 0.3.0 run; 4 in the 0.2.0 runs | 6 in `v0.7.0-beta.1` and master; 3 in the packaged 0.2.13 | 6 in `v0.5.0` and master; 5 in the packaged 0.3.2 |
 | `nxmod_init` | Present, S and L | Present, P | Present, P |
 | `nxmod_early` | Present, S | Present, P | Present, P |
 | `on_frame` | Present, S and R | Present, P | Present, P |
@@ -98,16 +98,20 @@ tested.
 
 ## 2c. Registry verification
 
-The registry was built on Windows x64 and Linux x64 from the same source. With the
-default options, `CMakeLists.txt` registers fourteen CTest cases on Windows and
-fifteen on Linux: the registry state machine, the separate-module registry
-harness, the ABI layout check, the input-ownership and capture-queue host
-services, the Trinity Core, demo and `nxp.input` host harnesses, compatibility
-adapter mappings for API 3, 4, 5 and 6, and ModWeave. Linux adds the
-`registry_client_cache` dlopen regression. The state-machine test covers nulls,
-invalid and reserved names, idempotent and conflicting registration, minimum
-versions, unauthorized withdrawal, generation changes, enumeration capacities
-and strides, pointer stability and concurrent registration/lookup/withdrawal.
+The runtime and test suite build on Windows x64 and Linux x64 from the same
+source. With the default options on 21 December 2026, `CMakeLists.txt` registers
+26 CTest cases on Windows and 33 on Linux: the registry state machine, the
+separate-module registry harness, the ABI layout check, the input-ownership and
+capture-queue host services, the Trinity Core, demo, `nxp.input` and notice
+example host harnesses, Trinity Core notice/fallback/invalid-table modes,
+compatibility adapter mappings for API 3, 4, 5, 6 and 7 (including native notice
+validation, concurrency, buffer reuse, declined init and shutdown), ModWeave,
+the compatibility tools and the version/ABI interface. Linux adds the
+`registry_client_cache` dlopen regression and the six Win32-port shim and
+source-port tests. The state-machine test covers nulls, invalid and reserved
+names, idempotent and conflicting registration, minimum versions, unauthorized
+withdrawal, generation changes, enumeration capacities and strides, pointer
+stability and concurrent registration/lookup/withdrawal.
 
 The cross-module harness loads `Trinity.dll` / `libTrinity.so`, a legacy
 provider module and an NXP consumer module as three separate native modules. It
@@ -197,6 +201,38 @@ above remains the evidence for that runtime and is not upgraded by this run.
 This run also does not establish a 0.3.0 game-runtime result for fefw-recomp or
 ObeliskChamber; the 0.2.0 evidence for those hosts is unchanged.
 
+## 2e. Notice compatibility matrix
+
+Checked from the public headers and runtime source on 21 December 2026. Sizes and
+offsets are for the x64 ABI. "Compiled" means this source's compatibility adapter
+was compiled against that host's API 7 header; it does not mean the host runtime
+itself was built or launched here. A fake-host harness is useful for ABI and
+fallback tests, but it is not host runtime loading, notice submission or visual
+rendering.
+
+| Host and source revision | NxModApi version / `sizeof(NxModApi)` | NxModApi `notice` callback | Native `nxp.notice` | Source implementation evidence (S) | Adapter build (C) | Runtime load / notice submission | Visual rendering (V) | Trinity adaptation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| EmblemWeave `v0.1.48-beta.1` and current source (`8ecd443f`) | 7 / 216 (notice at 208) | Yes | Yes | `mods_dll.cpp` wires `api.notice` to the host notice service; `mod_interfaces.cpp` registers `nxp.notice`; `mod_notice.cpp` owns the bounded queue; `gfx/overlay.cpp` draws the card; host queue tests exist in `tests/test_mod_notice.cpp` | Yes, adapter compiles against this API 7 header; tests pass on Linux x64. Windows build is run by the release workflow, not locally. | Historical 0.3.0 loaded on an API 6 EmblemWeave runtime (section 2d). No live 0.4.0 notice submission was observed in a game runtime. Trinity fake-host tests pass. | N: no live game-window check of a Trinity notice. EmblemWeave's own headless overlay test is source evidence, not a Trinity live run. | Case A: forwards each `nxp.notice` call to the per-mod v7 callback with the original `api` pointer. On an API 6 runtime it falls to Case C. |
+| EmblemWeave 0.1.47 (latest stable release tag) and the 0.1.43 installed runtimes | 6 / 208 | No | No | Stable API 6 header has no `notice` member or notice interface. | Same compiled adapter remains API 3–6 compatible by size checks. | Previous Trinity 0.3.0 payload loaded and initialized on API 6 (section 2d). Notice submission is not applicable. | N | Case C: `NXP_CAP_NOTICE` is clear and `get_interface("nxp.notice", 1)` returns NULL; log fallback. |
+| fefw-recomp `v0.7.0-beta.1` and master (`d1c7ce4`); packaged 0.2.13 | 6 / 208 (0.2.13 is API 3) | No | No | Header has no `notice` member; only the `nxp.nxmod` resolver is registered in the v6 lookup. There is no native `nxp.notice` table. | Adapter compiled against EmblemWeave API 7, not against this host's API 6 source; no host build here. | Historical 0.2.0 payload loaded headless on 0.2.13 (API 3); no 0.4.0 runtime run. | N; host cannot render notices through this interface. | Case C: capability clear, interface NULL, log fallback. Host needs a native API 7 `notice` callback or validated native `nxp.notice` table and an overlay renderer. |
+| ObeliskChamber `v0.5.0` and master (`aeae6f7`); packaged 0.3.2 | 6 / 208 (0.3.2 is API 5) | No | No | Header has no `notice` member; `register_interfaces()` registers `obeliskchamber.list` only, and `nxp.nxmod` resolves through the v6 lookup. There is no native `nxp.notice` table. | Adapter compiled against EmblemWeave API 7, not against this host's API 6 source; no host build here. | Historical 0.2.0 payload loaded headless on 0.3.2 (API 5), panel registered; no 0.4.0 runtime run. | N; host cannot render notices through this interface. | Case C: capability clear, interface NULL, log fallback. Host needs a native API 7 `notice` callback or validated native `nxp.notice` table and an overlay renderer. |
+
+EmblemWeave's API 7 header declares `notice` after `get_interface` with the
+signature `void (*notice)(const struct NxModApi* api, int level, const char* text)`.
+Earlier members keep their offsets: on x64 `get_interface` is at 200, `notice` at
+208 and `sizeof(NxModApi)` is 216. EmblemWeave stable/installed API 6 and both
+other hosts declare size 208 and no `notice` member. Trinity compiles only
+against an NxModApi 7 header and checks the runtime's declared size before
+reading any appended member, so the same build remains compatible with API 3–6
+hosts.
+
+**Remaining host-side requirement:** ObeliskChamber and fefw-recomp currently
+cannot show notices. Installing Trinity on either host does not add an overlay.
+Each needs a native host implementation (API 7 `notice` or a compatible native
+`nxp.notice` table) backed by a bounded, thread-safe, host-owned queue and its
+own overlay rendering. No claim of on-screen notices on either host is made until
+such a runtime is built and actually exercised.
+
 ## 3. What the compatibility adapter exposes
 
 The adapter is linked into a plugin and implements `nxmod_init`. It builds an `NxpHostApi` from the `NxModApi` the host passes.
@@ -209,7 +245,7 @@ The adapter is linked into a plugin and implements `nxmod_init`. It builds an `N
 | ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes | Forwarded when Trinity is loaded | No |
 | Any other API 6/7 host | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery | API 7 `notice` forwarded; API 6 only with a native `nxp.notice` |
 
-The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5, v6 or v7 host gets a panel if the table has `add_panel` and `panel_visible`. A v7 host gets `nxp.notice` only through its own `notice` member; if `get_interface("nxp.notice", 1)` returns `NULL`, the plugin logs a fallback. EmblemWeave's runtime serves `nxp.notice` and advertises `NXP_CAP_NOTICE`; the notice card is drawn by the overlay on the presenting thread.
+The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5, v6 or v7 host gets a panel if the table has `add_panel` and `panel_visible`. A v7 host with a non-null `notice` callback gets the adapter's `nxp.notice` table, which forwards to that callback with the original per-mod `api` pointer; a host with a validated native `nxp.notice` table is forwarded to it; a host with neither gets no `NXP_CAP_NOTICE` bit and `get_interface("nxp.notice", 1)` returns `NULL`, so the plugin logs a fallback. Invalid native tables (short size, version below 1 or null callback) are rejected. EmblemWeave's API 7 source serves both mechanisms and its overlay draws the notice on the presenting thread; its published/installed API 6 runtime lineage does not, and ObeliskChamber/fefw-recomp do not.
 
 The adapter deliberately keeps the canvas at version 1. Headings, selectable rows and progress bars remain plugin-side compositions of v1 widgets; no canvas v2 or extra capability bit is exposed for them. This preserves strict v1 plugins that check `version == 1`, and reserves a future canvas version for host primitives that v1 cannot express.
 
@@ -310,6 +346,8 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | Trinity 0.3.0 provider/consumer session in fefw-recomp or ObeliskChamber | N | Not tested |
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
 | NXP adapter forwards NxModApi 7 `notice` and withholds `nxp.notice` when absent | C, R | `nxmod_adapter_api7` passed; `notice_demo_host_test` and `notice_demo_fallback_host_test` passed |
+| Adapter validates native `nxp.notice` size/version/callback and handles API 7 truncation, declined init, concurrency, buffer reuse and `nxmod_shutdown` | C, R | `nxmod_adapter_api3`–`api7` passed with truncated API-sized tables; core notice modes and demo shutdown tests passed |
+| Source audit: EmblemWeave API 7 notice callback/native interface/queue; neither ObeliskChamber nor fefw-recomp exposes notices | S | Section 2e; headers and runtime source at the named revisions; EmblemWeave's own queue and overlay tests are source evidence only |
 | `nxp.graphics` v1 ABI and service behaviour | C, R | `nxp_abi` passed; CTest 28/28; runtime `nxmod_nxp` 14/14 passed on Linux |
 | NXMod adapter forwards native v6 `nxp.render` / `nxp.graphics` and their capabilities | C, R | `nxmod_adapter_api6` and `api7` passed |
 | Trinity Core panel reads `nxp.graphics` from a host that serves it | C, R | `trinity_core_host_test` passed with a stub graphics table (`nxp_host_test`) |
@@ -383,14 +421,13 @@ One Windows x64 plugin built against this header and the compatibility adapter l
 ### Linux is not a Linux game result
 
 The ELF shared object is native and the Trinity host harness exercises the full
-NXP lifecycle, including host-rendered notice forwarding on 17 December 2026.
-EmblemWeave's native Linux runtime now loads ELF `.so` code mods and publishes
-`nxp.host`/`nxp.notice`; its loader test loads all eight Trinity Linux source
-ports with no error (recorded as loaded/waiting), and a headless overlay test
-draws a real notice in the presented frame. There is still no decoded game data
-or engine build on the audit machine, so this is not gameplay verification and
-no live window or exclusive-fullscreen notice was observed. Steam Deck and
-Proton were not tested.
+NXP lifecycle, including host-rendered notice forwarding, concurrency, buffer
+reuse, capability fallback and shutdown. EmblemWeave's native Linux API 7 source
+loads ELF `.so` code mods and publishes `nxp.host`/`nxp.notice`; its own loader
+and headless overlay tests are source evidence, not a Trinity live game run.
+There is still no decoded game data or engine build available for a live game
+session here, so this is not gameplay verification and no live window or
+exclusive-fullscreen notice was observed. Steam Deck and Proton were not tested.
 
 ## 7. Next verification steps
 
@@ -399,7 +436,7 @@ Proton were not tested.
 3. Run one native Linux host or game runtime against `libTrinity.so`; the harness is not a game.
 4. Add a native EmblemWeave adapter that calls `nxp_get_plugin` directly.
 5. Exercise a Quicksave and a Turn Control action in gameplay after backing up saves; do not infer it from initialization.
-6. Re-test the panel path in a fefw-recomp runtime newer than the packaged 0.2.13; upstream master is already API 6 and can forward API 7 notices if it implements `notice`.
+6. Re-test the panel path and native notices in a fefw-recomp runtime newer than the packaged 0.2.13, and in ObeliskChamber newer than 0.3.2. Both upstream headers are API 6 and expose neither a `notice` callback nor a native `nxp.notice` table; each host must add a native implementation before on-screen notices can be verified.
 7. Expose `nxp.input` / `nxp.capture` from a native host adapter, then test a hold
    across plugin init failure, shutdown and a second plugin's request. The ABI,
    host-side ownership rule and capture queue are tested (`host_input_ownership`,
@@ -407,9 +444,9 @@ Proton were not tested.
    `nxp_input_host_test` and `nxp_no_optional_host_test`); the EmblemWeave development runtime answers both names
    through `nxmod::interfaces()`, but no run has held input or captured a frame in
    gameplay, so no gameplay claim is made for them.
-8. Rebuild `Trinity.dll` on Windows from the updated Trinity source so the
-   bundled Windows payload also carries API 7 notice forwarding; the
-   checked-in DLL is the legacy 0.3.0 build.
+8. When authorized, tag and run the 0.4.0 release workflow to publish `Trinity.dll`,
+   `libTrinity.so`, the notice demo and the updated manifests; the published
+   v0.3.0 assets remain the legacy build and are not retroactively upgraded.
 
 ## 8. Reporting rule
 

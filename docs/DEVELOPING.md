@@ -166,25 +166,26 @@ DLL on Linux. For an NxModApi-only mod, see `engine/fefw-recomp/runtime/docs/MOD
 and `docs/BUILDING.md`, and use the runtime's loader tests to validate load and
 init.
 
-## 8. NxModApi and NXP audit notes (2026-12-17)
+## 8. Compatibility and host support notes
 
-The API surface was audited across NxModApi 3–6 and Trinity's NXP interfaces.
-Existing members are append-only and preserved: a mod built for version 3, 4 or
-6 loads on version 7 without recompilation. The concrete additions in this
-change are the NxModApi 7 `notice` member, `nxp.notice` version 1,
-`NXP_CAP_NOTICE`, notice forwarding in the compatibility adapter, and the
-player-notice overlay/queue in EmblemWeave.
+Existing NxModApi members are append-only and preserved: a mod built for
+version 3, 4 or 6 loads on version 7 without recompilation. NxModApi 7 adds the
+`notice` callback after `get_interface`; NXP exposes the same host-owned service
+as `nxp.notice` version 1 and `NXP_CAP_NOTICE`. The compatibility adapter
+size-checks every appended NxModApi member and validates a native `nxp.notice`
+table before advertising it.
 
-| Area | Finding | Guidance / status |
-| --- | --- | --- |
-| Logging vs player notices | Previously only `log` existed; logs are not visible while playing. | NxModApi 7 `notice` / `nxp.notice` keep logging and player-facing text separate. Check the version/size or interface, then fall back to `log`. |
-| Background work | No host task or progress API is exposed. Mods already use their own threads; host calls are thread-safe. | Use `std::thread`/atomics, keep work off the frame loop, never render from a worker, join in `shutdown`. Notifications and logs copy text before returning. A full host task/cancellation API is future work. |
-| Settings | Existing `get_int`/`set_int`/`get_string`/`set_string`/`flush` are untyped strings/ints, host-scoped per plugin, with no schema or migration layer. | Works from any thread through the adapter; mods own validation, defaults, version keys and migration. No breaking change made. |
-| Files | `read_file`/`write_file` are plugin-directory scoped and portable; writes are whole-file replacements and atomicity depends on the host. | Keep paths relative, validate inputs, keep settings beside the plugin. A native host should write through a temporary file and rename; the adapter documents its replacement behavior. |
-| Game and host discovery | `nxp.host` exposes host id/name/version, build identity and language; NxModApi 7 still has no language member. | Mods must treat `nxp.host` and `game_language` as optional and check table size. Unknown fields stay absent rather than guessed. |
-| Events, input and rendering | Only frame callbacks, optional input hold/readers and host-owned render effects exist; there is no reliable game-event subscription API. | No invented game events were added. Use `on_frame` polling only where a runtime fact is actually readable, and check optional interfaces before use. |
-| Diagnostics | `nxrt`'s mods report records NxModApi version, platform and notice availability (`fefw.mods.json`); the Mods page shows capability/status distinctions. | Keep reports honest about loaded vs initialized vs failed vs unsupported; gameplay is never inferred from a successful load. |
+| Area | Guidance / status |
+| --- | --- |
+| Logging vs player notices | Logs are diagnostics; notices are short player-facing outcomes. Check the version/size or interface, then fall back to `log`. Unknown notice levels become information; null and empty text are ignored. |
+| Background work | There is no host task or cancellation API. Use `std::thread`/atomics, keep work off the frame loop, never render from a worker, and join workers in `shutdown`. Notifications and logs copy text before returning. |
+| Settings | Existing `get_int`/`set_int`/`get_string`/`set_string`/`flush` are host-scoped per plugin, with no schema or migration layer. Mods own validation, defaults, version keys and migration. |
+| Files | `read_file`/`write_file` are plugin-directory scoped and portable; writes are whole-file replacements. Keep paths relative, validate inputs and keep settings beside the plugin. |
+| Game and host discovery | `nxp.host` exposes host id/name/version, build identity and optional language; NxModApi 7 has no language member. Treat `nxp.host` and `game_language` as optional and check table size. |
+| Events, input and rendering | Frame callbacks, optional input hold/readers and host-owned render effects are available; there is no general game-event subscription API. Check optional interfaces before use. |
+| Host notice support | EmblemWeave API 7 source (`v0.1.48-beta.1`) provides the callback, native interface, bounded queue and overlay; live Trinity notice rendering was not observed. ObeliskChamber `v0.5.0`/master and fefw-recomp `v0.7.0-beta.1`/master are API 6 and expose neither mechanism, so plugins log their fallback there. Installing Trinity alone does not add an overlay to a host. |
 
-Optional future work (intentionally not added to the first notice contract): persistent or dismissable
-notifications, per-mod preferences, categories/duplicate keys, notice sounds, a host task API, and
-settings schema migration helpers. Adding them later must stay append-only and capability-gated.
+Optional future work (not part of the first notice contract): persistent or
+dismissable notifications, per-mod preferences, categories/duplicate keys, notice
+sounds, a host task API, and settings schema migration helpers. Additions must
+stay append-only and capability-gated.

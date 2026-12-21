@@ -101,6 +101,8 @@ Version 1 interfaces:
 | `nxp.input` | `NxpInputApi` | `hold`, `release`, and the optional `mouse_delta`, `pad`, `key_down` |
 | `nxp.capture` | `NxpCaptureApi` | `request_png`, `status` |
 | `nxp.notice` | `NxpNoticeApi` | `post` — host-rendered, thread-safe player notices; optional, fall back to `log` |
+| `nxp.render` | `NxpRenderApi` | host-owned frame effects |
+| `nxp.graphics` | `NxpGraphicsApi` | `capabilities`, `info`, `stats` — read-only graphics state and frame timing |
 | `trinity.registry` | `TrinityRegistryApi` | `provide`, `lookup`, `withdraw`, `list`, `generation`, `result_text`, `check_name`, `withdraw_provider` |
 
 `nxp.host` v1 is `NxpHostInfoApi`: `uint32_t size`, `uint32_t version`,
@@ -158,9 +160,11 @@ runtime's behalf would be a guess. A native adapter fills the field from its own
 ## 4.0 `nxp.notice` (optional)
 
 A code mod sometimes needs to tell the player that background work finished,
-failed or cannot run. `nxp.notice` lets the mod submit text while the host
-owns rendering, placement, timing, duration, queueing and shutdown. A mod never
-creates a window, never draws into the frame and never hooks Vulkan.
+failed or cannot run. The shared NXP contract is `nxp.notice`; on an NxModApi 7
+host the same host queue is reached through the appended `NxModApi::notice`
+callback. The mod submits text while the host owns rendering, placement, timing,
+duration, queueing and shutdown. A mod never creates a window, never draws into
+the frame and never hooks Vulkan.
 
 ```c
 typedef struct NxpNoticeApi {
@@ -170,38 +174,126 @@ typedef struct NxpNoticeApi {
 } NxpNoticeApi;
 ```
 
-Levels use `NxpLogLevel` (`NXP_LOG_ERROR` 0, `NXP_LOG_WARN` 1, `NXP_LOG_INFO` 2,
-`NXP_LOG_DEBUG` 3) plus the optional `NXP_NOTICE_SUCCESS` (4) success style.
 Check `NXP_CAP_NOTICE` as a hint and `get_interface(host, "nxp.notice", 1)` as the
-authority. The table is append-only at the end; check `table->size >=
-NXP_NOTICE_API_V1_SIZE` and `table->version >= 1` before reading `post`.
+authority. Validate the table in size-first order: check `table->size >=
+NXP_NOTICE_API_V1_SIZE` before reading `version` or `post`, then require
+`table->version >= 1` and `table->post != NULL`. A missing interface, an older
+table, a short table or a null callback means notices are unavailable; use the
+ordinary host log instead.
 
-Rules a host follows (and the compatibility adapter implements when the host
-supports it, through NxModApi 7's `notice` member):
+### Severity levels
 
-- `post` is thread-safe and may be called from any thread, including a worker
-  that never touches rendering. The host copies and sanitises UTF-8 text before
-  `post` returns, so the caller can reuse or free its buffer immediately. `NULL`
-  text is ignored. Never pass a pointer the host must keep.
+| Value | Constant | Meaning |
+| ---: | --- | --- |
+| 0 | `NXP_LOG_ERROR` | error, highest priority |
+| 1 | `NXP_LOG_WARN` | warning |
+| 2 | `NXP_LOG_INFO` | information |
+| 3 | `NXP_LOG_DEBUG` | diagnostic, lowest priority |
+| 4 | `NXP_NOTICE_SUCCESS` | optional positive-result style; does not collide with logging levels |
+
+Unknown values degrade safely to information (`NXP_LOG_INFO`). Logging and
+notices are separate channels: detailed diagnostics belong on `host->log`, while
+notices carry short player-facing outcomes. The compatibility adapter ignores a
+NULL or empty message and normalises an out-of-range level to information before
+forwarding; hosts still ignore NULL and sanitise text.
+
+### Text lifetime, UTF-8 and threading
+
+- `post` is thread-safe and may be called from any thread, including a background
+  worker that never touches rendering. The host copies and sanitises the UTF-8
+  text before `post` returns, so the caller may reuse or free its buffer
+  immediately. The adapter passes the caller's pointer straight through to the
+  host callback; it does not keep it.
+- UTF-8 is sanitised and truncated on code-point boundaries, never in the middle
+  of a multibyte character. EmblemWeave's host queue caps text at 512 bytes and
+  4 lines. Hosts may set their own limits; a plugin must not assume unlimited
+  text.
 - Notices are queued for the host's presenting thread. Rendering happens only
-  there. Queueing never holds a lock across arbitrary mod callbacks.
-- Reasonable initial policy, implemented by EmblemWeave: one notice at a time;
-  error 8 s, warning 6 s, info/success 4 s, debug 3 s; max 512 bytes and 4
-  lines per notice; max 32 pending and 8 per owner; identical level/text
-  coalesces without extending lifetime; errors pre-empt lower-priority active
-  notices and the active notice returns to the queue with its remaining time;
-  excess notices are dropped.
-- Withdrawing or unloading a plugin releases its pending notices. Calls made
-  during shutdown are safe and may be discarded.
-- Use notifications for player-facing outcomes, not logging loops. Keep detailed
-  diagnostics on `host->log`.
+  there. Queueing never holds a lock across arbitrary mod callbacks, and calls
+  made during host shutdown are safe no-ops or may be discarded.
+- Withdrawing or unloading a plugin releases its pending notices. A mod that
+  declines initialization has no pending notices. The compatibility adapter
+  adds no second queue: it forwards each call in order and leaves coalescing,
+  priority and expiry to the host.
 
-Hosts may coalesce, prioritise or cap notices; visual styling stays each host's
-own. EmblemWeave draws notices in the game overlay (top-right, in captured
-frames, paused while the F1 menu is open). A host without `nxp.notice` returns
-`NULL`; fall back to logging. The full example is
-[`examples/notice_demo/`](../examples/notice_demo/notice_demo.cpp); NxModApi 7
-mods can call `api->notice` directly after checking `version`/`size`.
+### Host queue behaviour
+
+EmblemWeave's host queue (`runtime/src/services/mod_notice.cpp`, with its own
+`nxrt_tests mod_notice` cases) implements the reference policy: one notice at a
+time; error 8 s, warning 6 s, info/success 4 s, debug 3 s; max 512 bytes and 4
+lines per notice; max 32 pending and 8 per owner; identical level/text coalesces
+without extending lifetime; errors pre-empt lower-priority active notices and the
+active notice returns to the queue with its remaining time; excess notices are
+dropped. It is mutex-protected, stops safely at shutdown, and releases an
+owner's pending notices. This policy is host-owned, not part of the wire ABI.
+
+### NxModApi 7 callback
+
+NxModApi 7 appends the callback after `get_interface` without moving earlier
+members:
+
+```c
+void (*notice)(const struct NxModApi* api, int level, const char* text);
+```
+
+On the x64 ABI `version` is at offset 0, `size` at 4, `get_interface` at 200 and
+`notice` at 208; `sizeof(NxModApi)` is 216. A mod must call it only when all
+three checks pass:
+
+```c
+if (api->version >= 7 &&
+    api->size >= offsetof(NxModApi, notice) + sizeof(api->notice) &&
+    api->notice)
+    api->notice(api, NXP_LOG_INFO, "Background check finished.");
+```
+
+Pass the exact per-mod `api` pointer supplied to `nxmod_init`: EmblemWeave uses
+it to attribute the notice to that mod and to release its pending notices when
+the mod stops. Never pass another mod's table or a copied table. On API 3–6 the
+member is outside `api->size` and must not be read or called.
+
+### How Trinity adapts the three cases
+
+| Case | Host state | Adapter behaviour |
+| --- | --- | --- |
+| A | NxModApi 7 with non-null `notice` | Exposes `nxp.notice` v1, sets `NXP_CAP_NOTICE`, and forwards each call to `api->notice(original_api, level, text)` so attribution stays correct. |
+| B | No v7 callback, but `get_interface("nxp.notice", 1)` returns a valid native table | Validates the native table's `size`, `version` and `post`; if valid, exposes the native table and sets `NXP_CAP_NOTICE`. Invalid tables are rejected. |
+| C | Neither mechanism | Does not set `NXP_CAP_NOTICE` and `get_interface("nxp.notice", 1)` returns `NULL`. The plugin logs a fallback; Trinity does not fake a toast. |
+
+If a host has both a v7 callback and a native table, Case A takes precedence so
+per-mod attribution is preserved. The compatibility adapter's configuration
+fails if it is compiled against an NxModApi header older than 7, and a compile
+time `#error`/`static_assert` guards the same layout. The adapter reads every
+appended NxModApi member only after checking the runtime's declared `size`.
+
+### Host support status
+
+The full evidence ledger is in [COMPATIBILITY.md](COMPATIBILITY.md). Source
+inspection on 21 December 2026 established:
+
+| Host source / release | NxModApi | NxModApi `notice` | Native `nxp.notice` | Trinity adaptation |
+| --- | --- | --- | --- | --- |
+| EmblemWeave `v0.1.48-beta.1` and current source | 7 | Yes, source | Yes, source | Case A; host overlay and queue are source-audited, but Trinity notices have not been visually observed in a live game window |
+| EmblemWeave 0.1.43 / 0.1.47 installed/runtime lineage | 6 | No | No | Case C; log fallback only |
+| fefw-recomp `v0.7.0-beta.1` and master (0.2.13 runtime is API 3) | 6 (3 in 0.2.13) | No | No (only `nxp.nxmod` lookup) | Case C; log fallback only |
+| ObeliskChamber `v0.5.0` and master (0.3.2 runtime is API 5) | 6 (5 in 0.3.2) | No | No (only `obeliskchamber.list` and `nxp.nxmod` lookup) | Case C; log fallback only |
+
+EmblemWeave's API 7 runtime provides the native queue and overlay drawing in
+source (`mod_notice.cpp`, `mod_interfaces.cpp`, `mods_dll.cpp`, `gfx/overlay.cpp`);
+its overlay test is not a Trinity live-game test and no exclusive-fullscreen or
+windowed gameplay rendering is claimed here. Installing Trinity on
+ObeliskChamber or fefw-recomp does **not** enable on-screen notices: those hosts
+must add equivalently bounded, thread-safe native notice support (the API 7
+`notice` callback or a native `nxp.notice` table) and render it through their own
+overlay before Trinity can advertise the capability. The shared adapter and
+plugins will use it without a plugin rewrite once the host does so.
+
+A complete example is
+[`examples/notice_demo/`](../examples/notice_demo/notice_demo.cpp): it discovers and
+validates the table, posts info/warn/error/success notices, reuses its text
+buffer immediately, posts a background warning, joins its worker during
+shutdown, and falls back to the log when the interface is absent. It does not
+render.
 
 ## 4.1 `nxp.input` (optional)
 
@@ -472,7 +564,7 @@ and images, and will be designed when a host provides them.
 | `NXP_CAP_CAPTURE` | `nxp.capture` can write the presented frame to PNG |
 | `NXP_CAP_GAME_LANGUAGE` | `nxp.host` carries the game's configured language |
 | `NXP_CAP_RENDER` | `nxp.render` can apply host-owned frame effects |
-| `NXP_CAP_NOTICE` | `nxp.notice` (and NxModApi 7 `notice`) can show host-rendered player notices |
+| `NXP_CAP_NOTICE` | `nxp.notice` (or a forwarded NxModApi 7 `notice` callback) is actually available; absent or invalid interfaces leave the bit clear |
 | `NXP_CAP_GRAPHICS` | `nxp.graphics` reports read-only graphics state and frame timing |
 
 `NXP_CAP_REGISTRY` is advisory. `get_interface("trinity.registry", ...)` is authoritative; the module can be loaded after the capability table was built.
@@ -550,33 +642,43 @@ It:
 6. forwards `trinity.registry` to a native `NxModApi` v6 `get_interface` when present, otherwise to the already-loaded Trinity module.
 7. publishes `nxp.host` with the detected identity and the same capabilities as the root table.
 8. publishes `nxp.nxmod` as the host table pointer itself; on version 6 its `get_interface` forwards to the host lookup.
-9. publishes `nxp.notice` when the host has NxModApi 7 `notice` or a native `nxp.notice` interface: on v7 each mod's `api->notice` is forwarded so the host attributes the notice to that mod; on a v6 host with native `nxp.notice` the native table is forwarded; on hosts without either, the name returns `NULL` and `NXP_CAP_NOTICE` is clear.
+9. publishes `nxp.notice` when the host has NxModApi 7 `notice` or a validated native `nxp.notice` interface: on v7 each mod's `api->notice` is forwarded so the host attributes the notice to that mod; a host without a v7 callback may supply a native table, which is accepted only when its `size`, `version` and `post` are valid; on hosts without either, the name returns `NULL` and `NXP_CAP_NOTICE` is clear.
+10. size-guards every appended NxModApi member before reading it, so a runtime whose declared size stops at API 3, 4, 5 or 6 is never read out of bounds even when compiling against the API 7 header.
+11. exports the optional EmblemWeave play-mode-stop symbol `nxmod_shutdown`, which calls the plugin's `shutdown` once (joining workers and dropping retained interface pointers) and is a no-op if repeated or if init declined.
 
-On `NxModApi` v3 it exposes settings, files and frame, but no UI. On v4 and v5 it exposes `nxp.ui` through `add_panel` and `panel_visible`. Version 6 hosts get the registry forwarding path when their table has `get_interface`. Version 7 hosts also expose `nxp.notice` through `notice`. Older NxModApi mods need no changes: existing entry points and members stay in place.
+On `NxModApi` v3 it exposes settings, files and frame, but no UI. On v4 and v5 it exposes `nxp.ui` through `add_panel` and `panel_visible`. Version 6 hosts get the registry forwarding path when their table has `get_interface`. Version 7 hosts also expose `nxp.notice` through `notice`. Older NxModApi mods need no changes: existing entry points and members stay in place. Trinity configures only against an NxModApi 7 header: `CMakeLists.txt` rejects an older header before compiling, and the adapter has a compile-time version check and layout assertions for the appended `notice` member.
 
 The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it when building a plugin whose descriptor carries the appended `early` callback. This avoids a duplicate `nxmod_early` symbol in a plugin that already exports its own. Trinity Core and the registry consumer example define it; older plugins do not need to.
 
 The path-derived host identity is not the only source of truth: `nxp.host` and the root `host_id` carry the same value from the adapter. A native host should fill both from its real identity. A plugin must still use capabilities and `get_interface` rather than branching on the host name.
 
-The adapter does not unload. It installs an `atexit` shutdown hook.
+The adapter does not unload. It installs an `atexit` shutdown hook and also
+exports `nxmod_shutdown` for hosts that call the optional play-mode-stop entry.
+After shutdown it drops the retained host and interface pointers; calls made
+later have no interface to reach.
 
-The adapter does not expose `nxp.input` or `nxp.capture`. It runs inside the
-plugin DLL and receives only `NxModApi`, which has no input gate and no renderer
-handle; returning a table that could not stop game input or read a frame would be
-worse than returning `NULL`, because the plugin would believe the capability
-existed. A native adapter that owns the host's input path and renderer can expose
-both, using the services in `hosts/input/` and `hosts/capture/`.
+The adapter forwards `nxp.input`, `nxp.capture`, `nxp.render` and `nxp.graphics`
+to a native v6 `get_interface` when present, but does not invent any of them. It
+runs inside the plugin DLL and receives only `NxModApi`, which has no input gate
+and no renderer handle; returning a table that could not stop game input or read
+a frame would be worse than returning `NULL`, because the plugin would believe
+the capability existed. A native adapter that owns the host's input path and
+renderer can expose those tables directly or through its own lookup.
 
 `tests/compat_adapter_test.cpp` links the adapter and a probe plugin into one
-executable and runs it with simulated API 3, 4, 5, 6 and 7 tables. It checks that
-v3 exposes settings, files and frame but no UI; that v4 and v5 expose the
-panel; that v6 forwards a native registry table; that v7 forwards `notice` and
-reports `NXP_CAP_NOTICE` only when the callback exists; that settings and files
-round-trip through the host callbacks; that panel and frame callbacks cross
-the trampolines; and that the registry is absent, not faked, without Trinity.
-`notice_demo_host_test` and `notice_demo_fallback_host_test` run the
-`examples/notice_demo` plugin through a host with and without `nxp.notice`.
-These are mapping tests, not a game runtime test.
+executable and runs it with simulated API 3, 4, 5, 6 and 7 tables whose declared
+sizes match those versions. It checks that v3 exposes settings, files and frame
+but no UI; that v4 and v5 expose the panel; that v6 forwards a native registry
+table and validates native notice tables; that v7 forwards `notice` with the
+original per-mod `api` pointer, normalises unknown levels, ignores null/empty
+text, preserves duplicate and priority order for the host queue, and reports
+`NXP_CAP_NOTICE` only when the callback exists within `api->size`; that invalid
+native notice tables (short size, version 0, null callback) are rejected; that
+settings and files round-trip; that panel and frame callbacks cross the
+trampolines; that deferred init, concurrent notices and buffer reuse are safe;
+and that `nxmod_shutdown` runs once and removes the notice table. The core and
+demo host harnesses exercise matching and fallback notices through a real host
+harness. These are mapping tests, not a game runtime test.
 
 The path-derived host id is a known limitation. A native adapter must pass the true identity. A future adapter could accept an injected host id or probe a host-provided interface.
 
@@ -591,7 +693,7 @@ The path-derived host id is a known limitation. A native adapter must pass the t
 - the prefix catalog check;
 - a plugin interface registry section showing generation, provider/name/version records and recent rejected registrations.
 
-The panel is registered as **Trinity** under the host's Mods surface. On EmblemWeave it appears in F1 > Advanced > Mods. When the host serves `nxp.notice`, the panel also draws a **Test notice** button that posts a host-rendered notice; without the interface it logs that notices fall back to the log.
+The panel is registered as **Trinity** under the host's Mods surface. On EmblemWeave it appears in F1 > Advanced > Mods. Trinity Core discovers and validates `nxp.notice` during initialization (size first, then version and `post`), reports availability in its panel and log, and its **Test notice** button submits an informational notice when the interface is available. When the interface is absent or invalid, the panel reports that notices fall back to the log and the button logs a warning instead of claiming a notification was displayed. On shutdown it clears its retained interface pointers.
 
 ## 12. Build
 
@@ -608,7 +710,7 @@ The build expects:
 ../EmblemWeave/engine/fefw-recomp/recomp/include/nxrecomp/ctx.h
 ```
 
-Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` for a different layout.
+Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` for a different layout. Configuration fails when the selected `mod_api.h` is older than NxModApi 7, so an old external checkout cannot silently compile out the notice member.
 
 Outputs:
 
@@ -644,7 +746,8 @@ The installed EmblemWeave play executable from 15 November 2026 lacks `nxmod_ini
 - dependency resolution or load ordering;
 - in-process reload or unload;
 - exception containment by the host;
-- live gameplay verification of the notice overlay (the Linux `.so` and EmblemWeave's runtime load the interface and a headless overlay test draws a notice; no real game window was available on the audit machine);
+- live gameplay verification of the notice overlay (the Linux `.so` builds and passes the host-harness tests; EmblemWeave's API 7 source and its own headless overlay test implement drawing, but Trinity notices have not been visually observed in a live game window);
+- on-screen notices on ObeliskChamber or fefw-recomp until those host runtimes implement an API 7 `notice` callback or a compatible native `nxp.notice` table and render it; Trinity alone does not add an overlay to a host;
 - persistent or dismissible notices, per-mod notice preferences, categories, duplicate keys and notice sounds (future work; the first contract is non-interactive and host-controlled);
 - package signing or a registry;
 - plugin-owned rendering: `nxp.render` applies host-owned effects only, and no
@@ -680,4 +783,5 @@ See [`docs/DEVELOPING.md`](DEVELOPING.md) for short examples covering: informati
 10. Keep `nxmod_init` working for legacy mods.
 11. Do not bump a host API version merely to advertise NXP.
 12. Forward `trinity.registry` to the loaded Trinity module if the host does not implement it natively; never create a second registry.
-13. Record the exact host version and test result in `COMPATIBILITY.md`.
+13. Expose notices only when a real host-owned queue and overlay can render them, through NxModApi 7 `notice` or a validated native `nxp.notice` table; callbacks must copy UTF-8 safely, be callable from any thread, bound queue growth and expire notices.
+14. Record the exact host version and test result in `COMPATIBILITY.md`.

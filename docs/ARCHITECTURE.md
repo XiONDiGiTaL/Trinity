@@ -28,7 +28,7 @@ Host runtime
         v
 Plugin
   init / shutdown
-  nxp.ui / nxp.settings / nxp.files / nxp.frame
+  nxp.ui / nxp.settings / nxp.files / nxp.frame / nxp.notice
   nxp.input / nxp.capture / nxp.render / nxp.graphics
         |
         | separate process, files only
@@ -85,6 +85,7 @@ A host returns the requested version or a compatible later version, or `NULL`. A
 - `NXP_ABI_VERSION` changes only for a breaking change to the root contract.
 - `NXMOD_API_VERSION` is not changed merely to advertise NXP.
 - Existing `nxmod_init` mods remain loadable.
+- The adapter compiles against an NxModApi 7 header (configuration and compile-time checks enforce it), but reads a runtime's appended members only when the runtime's declared `size` covers them. This keeps one build compatible with API 3 through 7 tables.
 
 The current interfaces are all version 1:
 
@@ -100,6 +101,7 @@ The current interfaces are all version 1:
 | `nxp.capture` | `request_png` and `status`: an asynchronous write of the presented frame, pending then written or failed |
 | `nxp.render` | `capabilities`, `frame_info`, `set_grade`, `clear_grade`: host-owned effects, no GPU handle crosses the boundary |
 | `nxp.graphics` | `capabilities`, `info`, `stats`: read-only state and frame timing; no GPU handle crosses the boundary |
+| `nxp.notice` | `post`: host-rendered, thread-safe player notices with host-owned queue, expiration and log fallback |
 | `trinity.registry` | provider-owned interface publication, lookup, enumeration, withdrawal and diagnostics |
 
 ## 5. Lifecycle
@@ -118,7 +120,9 @@ loader finds module
   -> host runs
        -> panel callbacks on the presenting thread while visible
        -> frame callbacks on the game main thread
-  -> host calls shutdown once on orderly teardown
+  -> host calls shutdown once on orderly teardown (the adapter also exports
+     optional nxmod_shutdown for play-mode stop, which joins workers and clears
+     retained interface pointers)
   -> process exit is also tolerated
 ```
 
@@ -138,6 +142,7 @@ A plugin that returns an error from `init` is not considered loaded. The host lo
 | `nxp.files` | Any thread; host-defined synchronization |
 | `nxp.host` | Any thread; immutable process-lifetime table |
 | `nxp.nxmod` | Any thread for lookup and mapped checks; allocation follows the underlying host |
+| `nxp.notice` | Any thread; the host copies/sanitises UTF-8 before returning and renders on its presenting thread |
 | `trinity.registry` | Any thread; mutex-protected, no provider callbacks while locked |
 
 Rules:
@@ -169,6 +174,18 @@ The plugin owns:
 - stable widget IDs using the host's documented suffix convention;
 - values and validation;
 - localization of its own strings.
+
+Player notices are a separate host-owned surface. A plugin calls `nxp.notice`
+with a severity and UTF-8 text; the host owns the card, placement, animation,
+expiry, duplicate handling, queue limits and shutdown. The compatibility adapter
+forwards to NxModApi 7 `notice` (preserving the per-mod `api` pointer for owner
+attribution) or to a validated native `nxp.notice` table, and adds no second
+queue. If a host has neither, the capability bit stays clear, the lookup returns
+`NULL`, and the plugin falls back to logging. EmblemWeave API 7 source provides
+the callback, native table, bounded queue and overlay; ObeliskChamber and
+fefw-recomp currently need a native runtime implementation before their
+installing Trinity can enable notices, and no live visual Trinity notice run is
+claimed.
 
 NXP v1 is not the final UI. It has no tabs, tables, text inputs, dropdowns, dialogs or custom rendering. Headings, selectable rows and progress bars were considered for a canvas v2, but they are compositions of `separator`, `button` and a disabled `slider_float`, so an ABI version would only gate behavior every v1 host already supports. The canvas stays at version 1 until a host provides real text-input or image primitives that need a richer table. `docs/NXP.md` has the composition recipes.
 
@@ -300,7 +317,8 @@ Code signing, a reviewed registry and automatic revocation are future work.
 | Registry ABI | `include/trinity/registry.h` | v1 implemented |
 | Registry service | `src/registry.cpp` | Implemented; process-wide singleton in the runtime module |
 | Registry discovery client | `src/registry_client.cpp` | Implemented; no module loading |
-| Compatibility host | `hosts/compat/nxmod_adapter.cpp` | Implemented; loaded in EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 |
+| Compatibility host | `hosts/compat/nxmod_adapter.cpp` | Implemented; size-safe API 3–7 mapping, validated native notice forwarding, `nxmod_shutdown`; loaded in EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 historically |
+| Player notices | `include/nxp/nxp.h` (`NxpNoticeApi`), adapter notice forwarding, `examples/notice_demo/` | NXP v1 optional interface, host-owned queue/rendering and log fallback; tested through fake-host harnesses, no live visual Trinity run |
 | Registry examples | `examples/registry_provider/`, `examples/registry_consumer/` | Separate native modules; cross-module test |
 | Registry tests | `tests/registry_test.cpp`, `tests/registry_module_test.cpp` | State machine and separate-module harness |
 | Reference plugin | `plugins/trinity_core/` | Implemented; build and reload after migration |

@@ -23,6 +23,7 @@ The script imports the Visual Studio developer shell, configures a Release build
 
 ```text
 Trinity/build/Trinity.dll
+Trinity/build/NxpNoticeDemo.dll
 Trinity/build/NxpDemo.dll
 Trinity/build/TrinityRegistryProvider.dll
 Trinity/build/TrinityRegistryConsumer.dll
@@ -32,7 +33,7 @@ Trinity/build/registry_test.exe
 Trinity/build/registry_module_test.exe
 ```
 
-The compatibility adapter compiles against `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` from an EmblemWeave checkout. Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` when the checkout is elsewhere. `tools/build-windows.ps1` assumes the default sibling layout.
+The compatibility adapter compiles against `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` from an EmblemWeave API 7 checkout (`v0.1.48-beta.1` or later). Pass `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp` when the checkout is elsewhere. Configuration fails if the selected `mod_api.h` declares `NXMOD_API_VERSION` below 7, so a stale API 6 external checkout cannot silently build without the notice callback. `tools/build-windows.ps1` assumes the default sibling layout.
 
 ## Linux x64
 
@@ -87,7 +88,7 @@ python -m unittest discover -s Trinity/tests -p "test_*.py"
 
 The source tree has `plugin.json` but not the built DLLs beside it, so the validator runs with `--allow-missing-entry` for the metadata check. Run it without that flag against an extracted release to verify the entry files are present.
 
-The C++ host harness loads the plugin, supplies an NXP host with the service interfaces the test implements, checks discovery and panel registration (including the registry section), exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. `notice_demo_host_test` checks notice delivery for all levels and the background worker through a real `nxp.notice` table; `notice_demo_fallback_host_test` checks that a host without the interface is logged instead. The `registry_state_machine` test covers the registry API directly. The `registry_cross_module` test loads `Trinity`, a separate provider module and a separate consumer module, then exercises missing-Trinity retry, early registration, lookup, size/version validation, rejection and withdrawal. Five compatibility-adapter cases run against simulated `NxModApi` 3, 4, 5, 6 and 7 tables; the v6 case checks native registry forwarding and the v7 case checks `notice` forwarding and capability absence when unavailable. Windows and Linux run the same cases plus the Linux-only `registry_client_cache`; [COMPATIBILITY.md](COMPATIBILITY.md) section 2c lists the registered set.
+The C++ host harness loads the plugin, supplies an NXP host with the service interfaces the test implements, checks discovery and panel registration (including the registry section), exercises settings and reset, runs the frame callback, calls shutdown and checks the final flush. `notice_demo_host_test` checks info, warning, error, success, buffer reuse and the joined background worker through a real `nxp.notice` table; `notice_demo_fallback_host_test` checks every severity logged instead, and that shutdown while the worker is active prevents late calls. `trinity_core_notice_test` presses Test notice against a valid interface; `trinity_core_notice_fallback_test`, `trinity_core_notice_bad_size_test`, `trinity_core_notice_bad_version_test` and `trinity_core_notice_null_post_test` check unavailable/invalid tables and logging fallback. The `registry_state_machine` test covers the registry API directly. The `registry_cross_module` test loads `Trinity`, a separate provider module and a separate consumer module, then exercises missing-Trinity retry, early registration, lookup, size/version validation, rejection and withdrawal. Five compatibility-adapter cases run against simulated `NxModApi` 3, 4, 5, 6 and 7 tables whose declared sizes match each API version; they cover native registry forwarding, v7 notice attribution, native notice table validation (short size, version 0, null callback), truncated v7 tables, unknown severity, null/empty text, UTF-8, duplicate/priority forwarding order, concurrent callers, declined init and `nxmod_shutdown`. Windows and Linux run the same cases plus Linux-only Win32-port and `dlopen` cache tests; [COMPATIBILITY.md](COMPATIBILITY.md) section 2c lists the registered set.
 
 The registry compatibility adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`; Trinity Core and the consumer example define it. This avoids colliding with a plugin that already exports its own `nxmod_early`.
 
@@ -104,19 +105,24 @@ The default grace window is 15 seconds past the deadline, matching the runtime's
 
 ## Releases
 
-Push a `v*` tag. [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds `Trinity.dll` on `windows-latest` and `libTrinity.so` on `ubuntu-latest`, packages both with `tools/package_release.py`, and publishes the release with the two archives and their `SHA256SUMS`. You do not build by hand on either platform.
+Push a `v*` tag. [`.github/workflows/release.yml`](../.github/workflows/release.yml) pins the EmblemWeave API 7 header at `v0.1.48-beta.1`, builds and tests `Trinity.dll`, `NxpNoticeDemo.dll`, `libTrinity.so`, `libNxpNoticeDemo.so` and the examples on `windows-latest` and `ubuntu-latest`, packages both archives with `tools/package_release.py`, and publishes the release with the two archives, their `SHA256SUMS` and `release.json`. A manual `workflow_dispatch` run performs the same builds, tests and packaging without publishing. You do not build by hand on either platform.
 
-Before you tag, set the same version in both places: `kPluginVersion` in [`plugins/trinity_core/trinity_plugin.cpp`](../plugins/trinity_core/trinity_plugin.cpp) and `version` in [`plugins/trinity_core/plugin.json`](../plugins/trinity_core/plugin.json). The workflow stops if the tag and `plugin.json` differ.
+Before you tag, keep the release version consistent: `project(trinity VERSION ...)` in [`CMakeLists.txt`](../CMakeLists.txt) supplies `TRINITY_VERSION_STRING` to the plugin; `version` in [`plugins/trinity_core/plugin.json`](../plugins/trinity_core/plugin.json) must match the tag/package version. The workflow stops if the tag and `plugin.json` differ. The packager also checks that the binaries carry `nxp.notice`, `nxmod_init`, `nxmod_shutdown` and the version/ABI marker, and requires the notice demo for 0.4.0 or later.
 
 The launcher installs a release only when the asset name ends in `-windows-x64.zip`, the archive holds `TrinityCore/plugin.json` and `TrinityCore/exefs/Trinity.dll`, and `SHA256SUMS` names that file. The packager writes that layout and refuses a DLL that does not carry `trinity.compat`, so a tag on a commit that predates the service fails in CI.
 
-To package by hand:
+To package by hand (from an extracted repository at the release version):
 
 ```text
-python tools/package_release.py --version 0.4.0 --windows build/Release/Trinity.dll --out dist
+python tools/package_release.py --version 0.4.0 \
+  --windows build/Release/Trinity.dll \
+  --notice-demo-windows build/Release/NxpNoticeDemo.dll \
+  --linux build-linux/libTrinity.so \
+  --notice-demo-linux build-linux/libNxpNoticeDemo.so \
+  --out dist
 ```
 
-Add `--linux build-linux/libTrinity.so` to write the Linux archive as well. `--linux` is optional, so a host that needs only the Windows runtime can package one archive; the workflow always passes both.
+For 0.4.0 and later, add the matching `--notice-demo-*` argument for each packaged platform; the packager rejects a 0.4.0 archive that lacks the demo or a binary that lacks the notice adapter/export strings. `--linux` is optional, so a host that needs only the Windows runtime can package one archive; the workflow always passes both. The original 0.3.0 Windows DLL remains available only through the legacy 0.3.0 fallback path.
 
 ## What the tests do not prove
 

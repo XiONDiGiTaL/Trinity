@@ -47,8 +47,10 @@ Trinity is maintained in this repository. The three hosts remain their own work.
 
 ## Project status
 
-Current release: **0.3.0**. The public ABI is **NXP v1**, `trinity.registry` is version 1, the ModWeave contract is
-`kApiVersion` 1, and the compatibility adapter supports `NxModApi` tables 3, 4, 5, 6 and 7.
+Latest published release: **0.3.0** (its binaries predate the notice implementation). Current source version:
+**0.4.0**, release-ready but not yet tagged or published. The public ABI is **NXP v1**, `trinity.registry` is
+version 1, the ModWeave contract is `kApiVersion` 1, and the compatibility adapter supports `NxModApi` tables 3, 4,
+5, 6 and 7, including the size-safe NxModApi 7 `notice` callback and the optional `nxp.notice` interface.
 
 Support is claimed only at the level that was actually observed:
 
@@ -70,11 +72,11 @@ this repository is history, not a status claim.
 | One plugin contract | A C ABI (`include/nxp/nxp.h`) with a single discovery entry point, `nxp_get_plugin`, and optional interface tables discovered by name and version. |
 | Existing mods keep working | The compatibility adapter (`hosts/compat/nxmod_adapter.cpp`) maps `NxModApi` 3–6 onto NXP and forwards NxModApi 7 notices, so an existing `nxmod_init` mod loads beside NXP plugins without a host API change. |
 | Host-owned user interface | A plugin supplies content and ordering; the host owns fonts, colours, spacing, clipping, keyboard, mouse and controller navigation. |
-| Shared services | Persisted per-plugin settings, plugin-scoped files, a per-frame callback, input lending, asynchronous frame capture and host-owned render effects. |
+| Shared services | Persisted per-plugin settings, plugin-scoped files, a per-frame callback, host-rendered player notices with log fallback, input lending, asynchronous frame capture and host-owned render effects. |
 | Plugin-to-plugin registry | `trinity.registry`: process-wide, provider-owned, versioned tables so independent mods can publish and consume interfaces without linking to each other. |
 | ModWeave | Composition of several mods' edits to one game asset, with conflict classes, determinism, a cache and provenance; usable as a static library or the `trinity-modweave` CLI. |
 | Prefix policy | Canonical `<owner>.<project>` names; `trinity.` and `nxp.` are reserved, and host prefixes stay protected. |
-| Prebuilt releases | Windows x64 `Trinity.dll` and Linux x64 `libTrinity.so`, published with `SHA256SUMS` and `release.json`; consuming the binaries needs no compiler. |
+| Prebuilt releases | Windows x64 `Trinity.dll` and Linux x64 `libTrinity.so` plus the notice example plugin, packaged with `SHA256SUMS` and `release.json`; consuming the binaries needs no compiler. |
 | Evidence-based support | Every claim names the level reached and the host version it was reached on. |
 
 ## Architecture
@@ -121,7 +123,7 @@ capability bits, the table size and each function pointer it uses.
 | `nxp.frame` | One callback per presented frame | Compatibility adapter and native adapters |
 | `nxp.host` | Host identity, ABI version, capabilities, log, game language | Every host |
 | `nxp.nxmod` | The host's exact `NxModApi` table, not a wrapper | Hosts that expose `get_interface` |
-| `nxp.notice` | Host-rendered, thread-safe player notices with severity levels and bounded queueing | Hosts with NxModApi 7 `notice` or a native notice service; optional, log fallback |
+| `nxp.notice` | Host-rendered, thread-safe player notices with info/warn/error/debug/success levels and host-owned queueing | Only when the host implements NxModApi 7 `notice` or a validated native `nxp.notice` table; otherwise absent and plugins fall back to `log` |
 | `nxp.input` | Lend controller/keyboard/mouse input to one plugin at a time | Hosts that implement input ownership |
 | `nxp.capture` | Queue a PNG capture of the presented frame and poll its status | Hosts with a bound renderer |
 | `nxp.render` | Host-owned frame effects: a colour grade and picture controls | Hosts that advertise render capability |
@@ -134,7 +136,7 @@ The interface reference with signatures, ordering rules and examples is [docs/NX
 
 Hosts that load the module directly can read its release version separately from its NXP ABI through the appended C
 interface in `include/trinity/version.h`: `trinity_version_string()` returns the human-readable release (for example
-`0.3.0`), `trinity_abi_version()` returns the highest supported NXP ABI (`1`), `trinity_version_info()` returns a static
+`0.4.0`), `trinity_abi_version()` returns the highest supported NXP ABI (`1`), `trinity_version_info()` returns a static
 table with the size, ABI range, numeric version and release string, and `trinity_version_marker()` returns the embedded
 ASCII marker `TRINITY_CORE:version=<release>;abi=<n>;`. Existing exports and table layouts are unchanged, so older
 hosts and plugins keep working. The marker lets a launcher or packager verify a binary's release version and ABI without
@@ -195,11 +197,11 @@ They back `nxp.input` and `nxp.capture` in a host and are tested directly (`host
 
 ## Supported hosts
 
-| Host | Launcher | Code-mod API at the tested version | Trinity integration |
-| --- | --- | --- | --- |
-| EmblemWeave | Native egui / Rust | `NxModApi` 7 | Native Trinity page; compatibility adapter; NXP panel registered; `nxp.notice` served through the overlay |
-| fefw-recomp 0.2.13 | Tauri 2 / Vite | `NxModApi` 6 | Host-styled Tauri page adapter; Trinity Core loaded headless (API 3 has no panel slot) |
-| ObeliskChamber 0.3.2 | Tauri 2 / Vite | `NxModApi` 6 | Panel-styled Tauri page adapter; Trinity Core loaded headless with its panel registered |
+| Host | Launcher | Code-mod API (source / tested runtime) | Native player notices | Trinity integration |
+| --- | --- | --- | --- | --- |
+| EmblemWeave | Native egui / Rust | `NxModApi` 7 in `v0.1.48-beta.1` and current source; API 6 in the 0.3.0 runtime run; API 4 in 0.2.0 runs | API 7 `notice` callback and native `nxp.notice` in API 7 source, with host queue and overlay; no live Trinity notice was visually observed | Native Trinity page; compatibility adapter; NXP panel registered; notice calls forward to the per-mod callback on API 7 and fall back to logs on API 6 runtimes |
+| fefw-recomp | Tauri 2 / Vite | `NxModApi` 6 in `v0.7.0-beta.1` and master; API 3 in the 0.2.13 runtime run | None exposed; only the `nxp.nxmod` lookup resolver | Host-styled Tauri page adapter; Trinity Core loaded headless on 0.2.13; `nxp.notice` is absent and plugins log a fallback until the host adds native notice support |
+| ObeliskChamber | Tauri 2 / Vite | `NxModApi` 6 in `v0.5.0` and master; API 5 in the 0.3.2 runtime run | None exposed; only `obeliskchamber.list` and the `nxp.nxmod` lookup resolver | Panel-styled Tauri page adapter; Trinity Core panel registered headless on 0.3.2; `nxp.notice` is absent and plugins log a fallback until the host adds native notice support |
 
 The launcher surface presents the catalog and prefix registry; the runtime module provides the interfaces and draws the
 panel. Status per host, with the evidence and the limits of each run, is [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
@@ -209,8 +211,8 @@ Captures of the launcher surface are in [docs/evidence/](docs/evidence/).
 
 | Platform | Artifact | Architecture | Runtime dependencies | Level reached |
 | --- | --- | --- | --- | --- |
-| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries; the x64 Microsoft C/C++ runtime (a bare system may need the VC++ Redistributable) | Built, loaded and initialized by EmblemWeave's installed runtime (API 6, 0.3.0) and by all three test hosts (0.2.0) |
-| Linux | `libTrinity.so` | ELF64 x86-64 | The standard `libstdc++`, `libgcc_s` and `libc` | Built; exports checked; loaded by the native `dlopen` harness; ELF `.so` mods load in the native EmblemWeave runtime |
+| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries; the x64 Microsoft C/C++ runtime (a bare system may need the VC++ Redistributable) | 0.3.0 loaded and initialized by EmblemWeave's installed runtime (API 6) and by all three prepared test hosts (0.2.0); the release workflow builds and tests 0.4.0 on Windows x64 |
+| Linux | `libTrinity.so` | ELF64 x86-64 | The standard `libstdc++`, `libgcc_s` and `libc` | Built; exports checked; loaded by the native `dlopen` harness and tested with notice forwarding, concurrency, fallback and shutdown; ELF `.so` mods load in the native EmblemWeave runtime |
 
 The two artifacts are different binary formats; renaming one does not produce the other. Windows DLLs are not executed
 by the native Linux runtime: Trinity inspects them with `trinity-compat` and provides Linux source ports built against
@@ -220,22 +222,28 @@ ported mods has not been verified. Steam Deck and Proton are untested here.
 
 ## Installation
 
-End users do not need a compiler, CMake, an SDK or Visual Studio. Take the archive for the platform from
-[Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0):
+End users do not need a compiler, CMake, an SDK or Visual Studio. The latest published archives are
+[Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0); its binaries predate the notice
+implementation. The next release-ready 0.4.0 build is produced by the release workflow (not published yet) and adds
+the notice adapter and example plugin:
 
 | Platform | Asset | Payload |
 | --- | --- | --- |
-| Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` plus the NXP and registry headers |
-| Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` plus the NXP and registry headers |
+| Windows x64 | `Trinity-v<version>-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll`, `TrinityCore/examples/notice_demo/NxpNoticeDemo.dll`, `TrinityCore/plugin.json`, NXP and registry headers/docs |
+| Linux x64 | `Trinity-v<version>-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so`, `TrinityCore/examples/notice_demo/libNxpNoticeDemo.so`, `TrinityCore/plugin.json`, NXP and registry headers/docs |
 
-`SHA256SUMS` and `release.json` sit beside the archives; verify before extracting.
+`SHA256SUMS` and `release.json` sit beside the archives; verify before extracting. For 0.4.0 `release.json` also
+records the NxModApi version, notice interface metadata and both components.
 
 For fefw-recomp and ObeliskChamber the dependency-free installer writes only `<host>/mods/TrinityCore`:
 
 ```powershell
-python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.3.0
-python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.3.0
+python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.4.0
+python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.4.0
 ```
+
+Use `--version 0.3.0` while 0.4.0 is not yet published; the newer payload includes the notice implementation and
+preserves `.nxp-settings.ini` and the existing folder layout.
 
 Launchers with drop-in discovery also accept a payload beside their own executable or under `plugins/`; for EmblemWeave
 the module is staged into `data/play/mods` (or `%APPDATA%\EmblemWeave\play\mods`). A drop-in DLL takes precedence over an
@@ -245,8 +253,9 @@ the host-side hookup is in [integrations/launcher-plugins](integrations/launcher
 ## Building from source
 
 Requirements: **CMake 3.20+**, **Ninja**, and a C++17 compiler. The compatibility adapter also needs the public host
-headers, which come from an EmblemWeave checkout; a native adapter that only includes `include/nxp/nxp.h` and
-`include/trinity/*.h` does not.
+headers from an EmblemWeave API 7 checkout (`v0.1.48-beta.1` or later); configuration fails if the selected
+`mod_api.h` is older than API 7, so a stale checkout cannot silently omit notice support. A native adapter that only
+includes `include/nxp/nxp.h` and `include/trinity/*.h` does not need the host header.
 
 **Windows x64** — Visual Studio 2022+ with the `clang-cl`/`lld-link` binaries the workspace uses:
 
@@ -268,9 +277,9 @@ modules, the host harnesses and the `trinity-modweave` CLI. CMake options:
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `NXP_NXMOD_ROOT` | `../EmblemWeave/engine/fefw-recomp` | Checkout that supplies `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h` |
-| `TRINITY_BUILD_TESTS` | `ON` | Host harnesses, ABI tests, registry and ModWeave tests |
-| `TRINITY_BUILD_DEMO` | `ON` | `NxpDemo` hello-panel plugin and the `nxp.input` example |
+| `NXP_NXMOD_ROOT` | `../EmblemWeave/engine/fefw-recomp` | Checkout that supplies the NxModApi 7 `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h`; older API headers fail configuration |
+| `TRINITY_BUILD_TESTS` | `ON` | Host harnesses, ABI tests, notice concurrency/fallback tests, registry and ModWeave tests |
+| `TRINITY_BUILD_DEMO` | `ON` | `NxpDemo` hello-panel plugin, `NxpNoticeDemo` notice example and the `nxp.input` example |
 | `TRINITY_BUILD_EXAMPLES` | `ON` | Separate registry provider and consumer modules |
 | `TRINITY_BUILD_RUNTIME_PROBE` | `OFF` | Windows-only EmblemWeave registry probe |
 
@@ -280,11 +289,15 @@ Full per-platform notes, including the exact output files: [docs/BUILDING.md](do
 
 Code mods can submit host-rendered player notifications through NxModApi 7 `notice` or the
 optional `nxp.notice` interface (`NXP_CAP_NOTICE`). The host owns rendering, placement,
-timing, queueing and shutdown; the call is thread-safe and copies the text before returning.
-A host without the capability returns `NULL` from `get_interface`; fall back to logging.
-See [`docs/NXP.md`](docs/NXP.md) section 4.0, [`examples/notice_demo/`](examples/notice_demo/notice_demo.cpp)
-and [`docs/DEVELOPING.md`](docs/DEVELOPING.md) for notice, background-work, capability-check,
-legacy-compatibility and Windows/Linux build recipes.
+timing, queueing and shutdown; the call is thread-safe and copies and sanitises the UTF-8 text before returning.
+The compatibility adapter forwards to the per-mod v7 callback or a validated native `nxp.notice` table. A host
+without either mechanism gets no capability bit, returns `NULL` from `get_interface`, and plugins fall back to
+logging. EmblemWeave's API 7 source implements the callback, native table, bounded queue and overlay; its live
+notice rendering has not been visually verified, and the current ObeliskChamber and fefw-recomp runtimes expose
+no notice mechanism, so installing Trinity alone does not enable on-screen notices there.
+See [`docs/NXP.md`](docs/NXP.md) section 4.0, [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) section 2e,
+[`examples/notice_demo/`](examples/notice_demo/notice_demo.cpp) and [`docs/DEVELOPING.md`](docs/DEVELOPING.md)
+for notice, background-work, capability-check, legacy-compatibility and Windows/Linux build recipes.
 
 ## Testing
 
@@ -299,10 +312,13 @@ python -m unittest discover -s Trinity/tests -p "test_*.py"
 validator without it against an extracted release to check that the entry files are present.
 
 CTest covers the registry state machine, the cross-module provider/consumer harness, the NXP ABI layout, the two host
-services, the exported version/ABI interface and marker, the plugin host harness, the compatibility adapter against
-simulated `NxModApi` 3/4/5/6/7 tables, ModWeave and a Linux-only `dlopen` cache regression. The harnesses prove the ABI, the adapter and the reference plugin; they do not
-prove a game session. Bounded `fefw.exe` runs can be checked with `tools/check_fefw_deadline.py`, which treats the
-runtime's own `124` deadline exit as expected.
+services, the exported version/ABI interface and marker, the plugin host harness, Trinity Core's notice discovery and
+fallback modes, the compatibility adapter against truncated simulated `NxModApi` 3/4/5/6/7 tables (including native
+notice validation, concurrency, buffer reuse, declined init and shutdown), the notice demo through notice and
+fallback hosts, ModWeave, the compatibility tools and a Linux-only `dlopen` cache regression. The harnesses prove the
+ABI, the adapter and the reference plugin; they do not prove a game session or visual notice rendering. Bounded
+`fefw.exe` runs can be checked with `tools/check_fefw_deadline.py`, which treats the runtime's own `124` deadline exit
+as expected.
 
 ## Using Trinity in a plugin
 
@@ -319,12 +335,20 @@ The descriptor carries the ABI version, its own size, the stable plugin id, name
 const NxpSettingsApi* s = nxp_get_interface(host, NXP_INTERFACE_SETTINGS, 1);
 const NxpUiApi*       u = nxp_get_interface(host, NXP_INTERFACE_UI, 1);
 if (!s || !u) { /* run degraded, or return an error from init */ }
+
+const void* raw = nxp_get_interface(host, NXP_INTERFACE_NOTICE, 1);
+const NxpNoticeApi* notice = NULL;
+if (raw && ((const NxpNoticeApi*)raw)->size >= NXP_NOTICE_API_V1_SIZE &&
+    ((const NxpNoticeApi*)raw)->version >= 1 && ((const NxpNoticeApi*)raw)->post)
+    notice = (const NxpNoticeApi*)raw;
+if (notice) notice->post(NXP_NOTICE_SUCCESS, "Background task finished.");
+else host->log(host, NXP_LOG_INFO, "Background task finished.");
 ```
 
 A package adds `plugin.json` (schema 1: id, name, version, ABI range, hosts, entry files per platform, capabilities,
 dependencies) and `assets/`. The reference implementation is `plugins/trinity_core/`; the smallest complete plugin is
-`examples/hello_panel/`; the input and capture example is `examples/nxp_input_test/`. Validate a manifest with
-`tools/validate_plugin.py`.
+`examples/hello_panel/`; the notice example is `examples/notice_demo/`; the input and capture example is
+`examples/nxp_input_test/`. Validate a manifest with `tools/validate_plugin.py`.
 
 ## Configuration
 
@@ -348,6 +372,7 @@ dependencies) and `assets/`. The reference implementation is `plugins/trinity_co
 | Settings do not persist | The adapter writes `.nxp-settings.ini` beside the plugin. A read-only plugin folder makes every set fail. |
 | `trinity.registry` returns `NULL` | Trinity is not loaded, an older major version was requested, or the adapter cannot resolve the module. Registering from `nxmod_early` also requires Trinity to be loaded already. |
 | A render grade does nothing | `nxp.render` is optional. Check `capabilities()` and call `set_grade` with a size the host understands; an out-of-range value rejects the whole call. |
+| A notice never appears on screen | `nxp.notice` is optional and host-rendered. Check the log for `nxp.notice unavailable`/fallback and `get_interface(host, "nxp.notice", 1)`. EmblemWeave API 7 source provides it; ObeliskChamber and fefw-recomp runtimes currently have no notice callback or native interface, so they log the message instead of drawing it. |
 | Two mods edit the same file | Use `trinity-modweave` and read the refusal. `different-base` means the mods were built on different revisions of the asset; ModWeave will not guess. |
 | A game run ends with exit `124` | That is the runtime's own bounded deadline exit, not a timeout kill. Use `tools/check_fefw_deadline.py` to distinguish it. |
 
@@ -355,7 +380,8 @@ dependencies) and `assets/`. The reference implementation is `plugins/trinity_co
 
 - **No module unload.** An update applies on restart. The compatibility adapter and the registry rely on
   process-lifetime storage, which is only safe while this holds.
-- **`NxModApi` 3 has no panel slot**, so a plugin on fefw-recomp 0.2.13 runs headless.
+- **`NxModApi` 3 has no panel slot**, so a plugin on the fefw-recomp 0.2.13 runtime runs headless. The current fefw-recomp and ObeliskChamber `v0.7.0-beta.1`/`v0.5.0` source headers are API 6 but still expose no notice callback or native `nxp.notice`; actual on-screen notices on those hosts require a host runtime change.
+- **No live visual notice run yet.** The API 7 notice callback, native interface, queue and overlay exist in EmblemWeave source and are covered by its own tests and Trinity's fake-host tests; Trinity's notice demo has not been observed drawing in a live game window.
 - **No gameplay interface.** Trinity exposes no game-state or gameplay hooks; a mod that needs them uses the host's own
   API directly.
 - **`nxp.render` is host-owned effects only.** No image, device, queue or shader handle crosses the boundary, and no
@@ -381,7 +407,7 @@ hosts/compat/                  NxModApi 3-7 compatibility adapter
 hosts/input/ hosts/capture/    host-side input-ownership and capture-request services
 hosts/emblemweave/ fefw-recomp/ obelisk-chamber/ launchers/
                                per-host notes and launcher page adapters
-examples/                      hello panel, input+capture example, registry provider/consumer
+examples/                      hello panel, notice demo, input+capture example, registry provider/consumer
 tests/                         CTest harnesses and Python deadline checks
 tools/                         build, install, package, validate, deadline and ModWeave CLI
 ui/ shared/                    shared launcher surface, prefix policy and catalog
@@ -405,7 +431,8 @@ dist/                          built release artifacts
 | [docs/RENDERING.md](docs/RENDERING.md) | Render-hook research and the implemented `nxp.render` v1 |
 | [docs/PREFIXES.md](docs/PREFIXES.md) | Shared namespace registry and third-party provider policy |
 | [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Licensing and provenance |
-| [docs/RELEASE-0.3.0.md](docs/RELEASE-0.3.0.md) | Current release notes |
+| [docs/RELEASE-0.4.0.md](docs/RELEASE-0.4.0.md) | Release notes for the release-ready 0.4.0 source (not yet published) |
+| [docs/RELEASE-0.3.0.md](docs/RELEASE-0.3.0.md) | Previous published release notes |
 | [docs/evidence/](docs/evidence/README.md) | Launcher captures and what they show |
 | [docs/README.md](docs/README.md) | Index of repository documentation |
 

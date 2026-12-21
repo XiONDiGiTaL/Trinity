@@ -1,7 +1,10 @@
-# Install Trinity 0.3.0
+# Install Trinity 0.4.0
 
 End users do not need Visual Studio, CMake, a compiler, an SDK or any other
-development tool. Use the published archives or the installer below.
+development tool. Use the published archives or the installer below. The 0.4.0
+payload is release-ready in source and adds the NxModApi 7 notice adapter and
+notice example plugin; v0.3.0 is the latest published release, and its binaries
+predate the notice implementation.
 
 Launcher maintainers integrating Trinity into a host build should read
 [HOST-INTEGRATION.md](HOST-INTEGRATION.md) for loading, version checks, updates
@@ -11,18 +14,21 @@ and error handling.
 
 | Platform | Archive | Payload |
 | --- | --- | --- |
-| Windows x64 | `Trinity-v0.3.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll` |
-| Linux x64 | `Trinity-v0.3.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so` |
+| Windows x64 | `Trinity-v0.4.0-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll`, `TrinityCore/examples/notice_demo/NxpNoticeDemo.dll`, `TrinityCore/examples/notice_demo/plugin.json` |
+| Linux x64 | `Trinity-v0.4.0-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so`, `TrinityCore/examples/notice_demo/libNxpNoticeDemo.so`, `TrinityCore/examples/notice_demo/plugin.json` |
 
-Both archives also carry the plugin-author files inside `TrinityCore`: `include/nxp/nxp.h`, `include/trinity/registry.h`, `include/trinity/registry_client.h` and `src/registry_client.cpp`.
+Both archives also carry the plugin-author files inside `TrinityCore`: `include/nxp/nxp.h`, `include/trinity/registry.h`, `include/trinity/registry_client.h`, `src/registry_client.cpp`, `plugin.json` and the public docs under `docs/`. The notice demo is packaged under `examples/notice_demo/` and is not loaded automatically alongside Trinity Core.
 
 `SHA256SUMS` sits beside the archives. The install helper downloads that file
 first and refuses an archive whose SHA-256 does not match:
 
 ```bash
-curl -fLO https://github.com/XiONDiGiTaL/Trinity/releases/download/v0.3.0/SHA256SUMS
+curl -fLO https://github.com/XiONDiGiTaL/Trinity/releases/download/v0.4.0/SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
+
+If the v0.4.0 release has not been published yet, use version 0.3.0 for the
+currently available archive.
 
 ## Drop-in install: launcher root or plugins/
 
@@ -75,8 +81,8 @@ The public helper is dependency-free Python 3 and installs only
 `<host>/mods/TrinityCore`:
 
 ```powershell
-python Trinity/tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.3.0
-python Trinity/tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.3.0
+python Trinity/tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.4.0
+python Trinity/tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.4.0
 ```
 
 It downloads from the official GitHub release, verifies the archive against
@@ -85,14 +91,18 @@ version unless `--force` is passed. A local archive can be used for an offline
 installation; the checksum file is still mandatory:
 
 ```powershell
-python Trinity/tools/install_trinity.py --archive .\Trinity-v0.3.0-windows-x64.zip --checksums .\SHA256SUMS --mods-dir .\mods
+python Trinity/tools/install_trinity.py --archive .\Trinity-v0.4.0-windows-x64.zip --checksums .\SHA256SUMS --mods-dir .\mods
 ```
 
 The fefw-recomp 0.2.13 runtime is `NxModApi` 3, so it installs and runs the
 plugin headless: settings, files and frame work, but no panel. ObeliskChamber
 0.3.2 is API 5; the prepared runtime loaded the same payload, registered the
 panel and reached the first frame headless, without drawing or interacting with
-it. See [COMPATIBILITY.md](COMPATIBILITY.md) before claiming a panel or gameplay
+it. Current fefw-recomp `v0.7.0-beta.1`/master and ObeliskChamber `v0.5.0`/master
+headers are API 6 but neither exposes an NxModApi 7 `notice` callback or native
+`nxp.notice` table, so the notice demo falls back to logging there; on-screen
+notices require a native host runtime change. See
+[COMPATIBILITY.md](COMPATIBILITY.md) before claiming a panel, notice or gameplay
 result in either host.
 
 ## EmblemWeave
@@ -152,7 +162,7 @@ checksum rules are implemented in `apps/emblemweave/src/trinity_update.rs`.
 Host releases that must work offline can vendor the verified payload:
 
 ```bash
-python Trinity/tools/install_trinity.py --version 0.3.0 --platform windows-x64 \
+python Trinity/tools/install_trinity.py --version 0.4.0 --platform windows-x64 \
   --bundle vendor/trinity
 ```
 
@@ -168,10 +178,12 @@ floating `latest` during startup.
 
 The Linux archive is a native x86-64 shared object, not a renamed Windows DLL.
 A native host loads it with `dlopen` and resolves `nxp_get_plugin`; the NXMod
-compatibility adapter also exports `nxmod_init` for an ABI-compatible loader.
-There is no Linux GUI game launcher in the validation environment, so the verified Linux
-level is build, ELF/export inspection and a native `dlopen` harness, not
-gameplay. Lua/Python hosts are not supported by this binary.
+compatibility adapter also exports `nxmod_init` and `nxmod_shutdown` for an
+ABI-compatible loader. There is no Linux GUI game launcher in the validation
+environment, so the verified Linux level is build, ELF/export inspection and a
+native `dlopen` harness (including notice forwarding, concurrency, fallback and
+shutdown), not gameplay or visual notice rendering. Lua/Python hosts are not
+supported by this binary.
 
 ## Known limits
 
@@ -190,4 +202,8 @@ gameplay. Lua/Python hosts are not supported by this binary.
   registered its panel; the panel was not drawn and no gameplay was exercised.
 - The Trinity panel registers, but a windowed capture of the panel is still
   pending.
+- No live game-window check of a Trinity notice has been made. EmblemWeave API 7
+  source implements the callback, native interface, queue and overlay, but
+  published/installed API 6 runtimes and the current ObeliskChamber and
+  fefw-recomp headers do not expose notices; those hosts log the fallback.
 - No gameplay hooks, guest memory access or save behavior are added by Trinity.

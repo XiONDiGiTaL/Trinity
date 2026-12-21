@@ -1,0 +1,105 @@
+# Trinity 0.4.0
+
+Trinity 0.4.0 hardens and completes the shared player-notice path across
+NxModApi 7 and NXP, keeps NxModApi 3–6 compatibility, and packages the updated
+core, headers, manifests and notice example plugin. These notes describe the
+release-ready 0.4.0 source; publishing the archives is a separate release step.
+
+## Artifacts
+
+- `Trinity-v0.4.0-windows-x64.zip` — `TrinityCore/exefs/Trinity.dll`,
+  `TrinityCore/examples/notice_demo/NxpNoticeDemo.dll`, `plugin.json`, the NXP
+  and registry headers, the notice demo manifest and public docs
+- `Trinity-v0.4.0-linux-x64.tar.gz` — `TrinityCore/lib/libTrinity.so`,
+  `TrinityCore/examples/notice_demo/libNxpNoticeDemo.so`, `plugin.json`, the NXP
+  and registry headers, the notice demo manifest, public docs and the static
+  `trinity-compat` tool
+- `SHA256SUMS` and `release.json` with version, NXP ABI, NxModApi and notice
+  metadata, component list and artifact hashes
+
+The 0.4.0 packager requires the notice demo on each packaged platform and
+verifies that the core and demo binaries carry the notice interface/export
+markers. The existing installation layout and update behavior are preserved:
+updating replaces payload files, does not touch `.nxp-settings.ini`, and does
+not downgrade a newer install. The notice demo lives under
+`examples/notice_demo/` and is not auto-loaded beside Trinity Core.
+
+## NxModApi 7 notices and NXP `nxp.notice`
+
+- NxModApi 7 appends
+  `void (*notice)(const struct NxModApi* api, int level, const char* text)`
+  after `get_interface` without moving earlier members. On x64 `notice` is at
+  offset 208 and `sizeof(NxModApi)` is 216.
+- Trinity configures and compiles only against an NxModApi 7 header: CMake
+  rejects an older `mod_api.h`, and the adapter has compile-time version and
+  layout checks. This prevents a stale API 6 checkout from silently compiling
+  out notice forwarding.
+- The adapter reads every appended NxModApi member only when the runtime's
+  declared `size` covers it. One build remains compatible with API 3, 4, 5 and
+  6 tables as well as API 7.
+- `nxp.notice` version 1 keeps `{ size, version, post }`. Severity values are
+  error 0, warning 1, information 2, debug 3 and the optional success style 4;
+  unknown values become information, and null/empty text is ignored.
+- Forwarding preserves the original per-mod `api` pointer for NxModApi 7 host
+  attribution. A host with a valid native `nxp.notice` table is forwarded to
+  that table after `size`, `version` and `post` validation. A host with neither
+  mechanism gets no `NXP_CAP_NOTICE` bit and `get_interface("nxp.notice", 1)`
+  returns `NULL`, so plugins fall back to `host->log`.
+- Posting is thread-safe. The host copies and sanitises UTF-8 before returning,
+  so callers may reuse their text buffer immediately; the host bounds text,
+  lines, pending notices and per-owner notices, coalesces duplicates, prioritises
+  errors, expires notices on its presenting thread, and makes shutdown calls
+  safe no-ops. The adapter adds no second queue; the host owns the queue.
+- The adapter exports optional `nxmod_shutdown` for hosts that end play mode;
+  it joins workers and clears retained interface pointers once. Repeated calls
+  and declined initialization are safe no-ops.
+- Trinity Core discovers and validates `nxp.notice`, reports availability, makes
+  Test notice submit a real notice when available, logs a fallback without
+  claiming a display when unavailable, and drops retained interface pointers at
+  shutdown.
+- `examples/notice_demo` shows interface discovery and validation, info, warning,
+  error and success notices, a background worker, immediate caller-buffer reuse,
+  logging fallback and orderly worker shutdown. It performs no rendering.
+
+## Host compatibility
+
+Checked from public headers and runtime source on 21 December 2026:
+
+- EmblemWeave `v0.1.48-beta.1` and current source are NxModApi 7 and provide
+  the per-mod `notice` callback, native `nxp.notice`, a bounded host queue and
+  overlay drawing in source. Stable/installed API 6 EmblemWeave runtimes do not
+  have notices and correctly take the log fallback.
+- fefw-recomp `v0.7.0-beta.1`/master and the packaged 0.2.13 runtime are API 6
+  and API 3 respectively. They expose neither an NxModApi 7 notice callback nor
+  a native `nxp.notice` table; only the `nxp.nxmod` lookup resolver is present.
+- ObeliskChamber `v0.5.0`/master and the packaged 0.3.2 runtime are API 6 and
+  API 5 respectively. They expose neither notice mechanism; their lookup
+  registers `obeliskchamber.list` and the `nxp.nxmod` resolver.
+
+No live windowed or gameplay run has visually observed a Trinity notice. The
+compatibility harnesses prove the ABI, adapter, concurrency, fallback and
+shutdown behavior with simulated hosts; they do not replace a live host run.
+ObeliskChamber and fefw-recomp need their own native runtime notice
+implementation before they can render on-screen notices. Installing Trinity
+alone does not add an overlay to either host. Full evidence is in
+[COMPATIBILITY.md](COMPATIBILITY.md).
+
+## Registry, compatibility and tests
+
+All 0.3.0 features remain: `trinity.registry`, the compatibility adapter for
+NxModApi 3–6, the exported version/ABI interface, `nxp.input`, `nxp.capture`,
+`nxp.render`, `nxp.graphics`, ModWeave, the host harnesses and the Python tools.
+
+The suite adds API-sized tables for NxModApi 3–7, invalid native notice tables,
+truncated v7 tables, capability and `get_interface` checks, null/empty text,
+unknown severity, UTF-8 forwarding, duplicate/priority ordering, concurrent
+posters, immediate buffer reuse, declined initialization, `nxmod_shutdown`,
+Trinity Core notice and fallback modes, and notice demo success/fallback/shutdown
+paths. The full suite passes on Linux x64, including under AddressSanitizer and
+UndefinedBehaviorSanitizer (leak detection disabled for the process-lifetime
+host/plugin allocations); the notice concurrency and demo tests also pass under
+ThreadSanitizer after the mock host was made thread-safe. The release workflow
+builds and runs the suite on Windows x64.
+
+See [NXP.md](NXP.md) section 4.0 for the interface reference and
+[DEVELOPING.md](DEVELOPING.md) for plugin recipes.
