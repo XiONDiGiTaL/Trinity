@@ -35,7 +35,7 @@ capabilities.
 - [Supported hosts](#supported-hosts)
 - [Platforms](#platforms)
 - [Installation](#installation)
-- [Building from source](#building-from-source)
+- [Maintainer build and validation](#maintainer-build-and-validation)
 - [Testing](#testing)
 - [Using Trinity in a plugin](#using-trinity-in-a-plugin)
 - [Configuration](#configuration)
