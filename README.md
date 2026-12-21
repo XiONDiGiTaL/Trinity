@@ -214,7 +214,7 @@ Captures of the launcher surface are in [docs/evidence/](docs/evidence/).
 
 | Platform | Artifact | Architecture | Runtime dependencies | Level reached |
 | --- | --- | --- | --- | --- |
-| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries; the x64 Microsoft C/C++ runtime (a bare system may need the VC++ Redistributable) | 0.3.0 loaded and initialized by EmblemWeave's installed runtime (API 6) and by all three prepared test hosts (0.2.0); 0.4.0 builds and passes 26/26 tests on Windows x64 in the release workflow (21 December 2026; 33/33 on Linux x64) |
+| Windows | `Trinity.dll` | PE32+ x86-64 | No third-party libraries; the x64 Microsoft C/C++ runtime (a bare system may need the VC++ Redistributable) | 0.3.0 loaded and initialized by EmblemWeave's installed runtime (API 6) and by all three prepared test hosts (0.2.0); 0.4.0 builds and passes 27/27 tests on Windows x64 in the release workflow (21 December 2026; 34/34 on Linux x64) |
 | Linux | `libTrinity.so` | ELF64 x86-64 | The standard `libstdc++`, `libgcc_s` and `libc` | Built; exports checked; loaded by the native `dlopen` harness and tested with notice forwarding, concurrency, fallback and shutdown; ELF `.so` mods load in the native EmblemWeave runtime |
 
 The two artifacts are different binary formats; renaming one does not produce the other. Windows DLLs are not executed

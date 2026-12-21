@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <climits>
 #include <map>
 #include <sstream>
 #include <string>
@@ -135,7 +136,19 @@ bool json_int(const std::string& text, const std::string& key, int& out) {
     ++at;
     while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
     if (at >= text.size() || !std::isdigit(static_cast<unsigned char>(text[at]))) return false;
-    out = std::atoi(text.c_str() + at);
+    // Parse digits directly instead of std::atoi: newer glibc headers redirect
+    // it through the C23 strtol symbol, which would raise the module's glibc
+    // requirement above the documented 2.34 Linux baseline.
+    int value = 0;
+    for (; at < text.size() && std::isdigit(static_cast<unsigned char>(text[at])); ++at) {
+        const int digit = text[at] - '0';
+        if (value > (INT_MAX - digit) / 10) {
+            value = INT_MAX;
+            break;
+        }
+        value = value * 10 + digit;
+    }
+    out = value;
     return true;
 }
 

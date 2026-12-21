@@ -108,7 +108,7 @@ paths. The full suite passes on Linux x64, including under AddressSanitizer and
 UndefinedBehaviorSanitizer (leak detection disabled for the process-lifetime
 host/plugin allocations); the notice concurrency and demo tests also pass under
 ThreadSanitizer after the mock host was made thread-safe. On 21 December 2026
-the release workflow built and passed 26/26 tests on Windows x64 and 33/33 on
+the release workflow built and passed 27/27 tests on Windows x64 and 34/34 on
 Linux x64, and its packaging job produced both archives with the notice demo,
 checksums and release metadata without publishing them.
 

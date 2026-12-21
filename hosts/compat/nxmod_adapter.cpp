@@ -218,15 +218,37 @@ int flush_locked() {
     return g_api->write_file(path.c_str(), text.data(), text.size()) ? 1 : 0;
 }
 
+// Parse one complete decimal integer without calling glibc's C23-redirected
+// strtol, so the Linux module keeps its GLIBC_2.34 baseline on newer builders.
+bool parse_int(const std::string& text, int& out) {
+    size_t i = 0;
+    while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n' || text[i] == '\v' || text[i] == '\f')) ++i;
+    bool negative = false;
+    if (i < text.size() && (text[i] == '+' || text[i] == '-')) {
+        negative = text[i] == '-';
+        ++i;
+    }
+    if (i == text.size()) return false;
+    long long value = 0;
+    for (; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + (c - '0');
+        if (value > static_cast<long long>(INT_MAX) + 1) return false;
+    }
+    if (negative) value = -value;
+    if (value < INT_MIN || value > INT_MAX) return false;
+    out = static_cast<int>(value);
+    return true;
+}
+
 int settings_get_int(const char* key, int fallback) {
     if (!valid_key(key)) return fallback;
     std::lock_guard<std::mutex> lock(g_settings_mu);
     const std::string* v = find_setting(key);
     if (!v || v->empty()) return fallback;
-    char* end = nullptr;
-    const long n = std::strtol(v->c_str(), &end, 10);
-    if (end == v->c_str() || *end != '\0' || n < INT_MIN || n > INT_MAX) return fallback;
-    return static_cast<int>(n);
+    int out = 0;
+    return parse_int(*v, out) ? out : fallback;
 }
 
 int settings_set_int(const char* key, int value) {
