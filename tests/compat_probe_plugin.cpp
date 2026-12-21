@@ -17,6 +17,7 @@ int init_count = 0;
 int shutdown_count = 0;
 int panel_calls = 0;
 int frame_calls = 0;
+bool decline = false;
 
 void panel(const NxpUiCanvas* canvas, void*) {
     if (canvas && canvas->size == sizeof(NxpUiCanvas) && canvas->version == 1) panel_calls += 1;
@@ -26,6 +27,7 @@ int init(const NxpHostApi* host) {
     if (!host) return NXP_ERR_ARGUMENT;
     seen = *host;
     init_count += 1;
+    if (decline) return NXP_ERR_INIT;
     settings = static_cast<const NxpSettingsApi*>(nxp_get_interface(host, NXP_INTERFACE_SETTINGS, 1));
     files = static_cast<const NxpFileApi*>(nxp_get_interface(host, NXP_INTERFACE_FILES, 1));
     frame = static_cast<const NxpFrameApi*>(nxp_get_interface(host, NXP_INTERFACE_FRAME, 1));
@@ -51,6 +53,8 @@ extern "C" void probe_reset() {
     probe::panel_calls = 0;
     probe::frame_calls = 0;
 }
+
+extern "C" void probe_set_decline(int value) { probe::decline = value != 0; }
 
 extern "C" const NxpHostApi* probe_host() { return &probe::seen; }
 extern "C" const NxpSettingsApi* probe_settings() { return probe::settings; }

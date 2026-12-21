@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -58,6 +59,7 @@ struct MockState {
     bool toggle_checkbox = false;
     bool toggle_slider = false;
     bool press_reset = false;
+    bool press_notice = false;
     // optional nxp.input / nxp.capture stubs (mode nxpinputtest)
     bool input_stub = false, capture_stub = false, notice_stub = false;
     int hold_calls = 0, release_calls = 0, capture_requests = 0;
@@ -66,9 +68,14 @@ struct MockState {
     std::vector<std::pair<int, std::string>> notices;
 } g;
 
+// The mock host callbacks may be called from a plugin worker thread, so its
+// log and notice collections need the same thread safety a real host provides.
+std::mutex g_mu;
+
 void host_log(const NxpHostApi*, int level, const char* message) {
     char prefix[16];
     std::snprintf(prefix, sizeof(prefix), "[%d] ", level);
+    std::lock_guard<std::mutex> lock(g_mu);
     g.logs.push_back(prefix + std::string(message ? message : ""));
 }
 
@@ -148,6 +155,10 @@ int ui_slider_int(const char*, int* value, int min, int, const char*) {
 }
 
 int ui_button(const char* label) {
+    if (g.press_notice && label && std::strncmp(label, "Test notice", 11) == 0) {
+        g.press_notice = false;
+        return 1;
+    }
     if (g.press_reset && label && std::strncmp(label, "Reset", 5) == 0) {
         g.press_reset = false;
         return 1;
@@ -175,7 +186,25 @@ int capture_status(uint32_t id);
 
 NxpInputApi g_input = {sizeof(NxpInputApi), 1, &input_hold, &input_release, nullptr, nullptr, nullptr};
 NxpCaptureApi g_capture = {sizeof(NxpCaptureApi), 1, &capture_request, &capture_status};
-void notice_post(int level, const char* text) { g.notices.emplace_back(level, text ? text : ""); }
+void notice_post(int level, const char* text) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g.notices.emplace_back(level, text ? text : "");
+}
+
+std::vector<std::pair<int, std::string>> snapshot_notices() {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return g.notices;
+}
+
+size_t notice_count() {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return g.notices.size();
+}
+
+size_t log_count() {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return g.logs.size();
+}
 NxpNoticeApi g_notice = {sizeof(NxpNoticeApi), 1, &notice_post};
 uint32_t graphics_caps() { return NXP_GRAPHICS_CAP_POSTFX | NXP_GRAPHICS_CAP_HDR | NXP_GRAPHICS_CAP_FRAME_STATS; }
 int graphics_info(NxpGraphicsInfo* out) {
@@ -262,6 +291,7 @@ std::string find_key_with_suffix(const char* suffix) {
 }
 
 bool any_log_contains(const char* needle) {
+    std::lock_guard<std::mutex> lock(g_mu);
     for (const auto& line : g.logs) {
         if (contains(line, needle)) return true;
     }
@@ -275,6 +305,27 @@ bool any_text_contains(const char* needle) {
     return false;
 }
 
+NxpUiCanvas make_canvas() {
+    NxpUiCanvas canvas{};
+    canvas.size = sizeof(canvas);
+    canvas.version = 1;
+    canvas.text = &ui_text;
+    canvas.text_disabled = &ui_text_disabled;
+    canvas.text_colored = &ui_text_colored;
+    canvas.checkbox = &ui_checkbox;
+    canvas.slider_float = &ui_slider_float;
+    canvas.slider_int = &ui_slider_int;
+    canvas.button = &ui_button;
+    canvas.same_line = &ui_same_line;
+    canvas.separator = &ui_separator;
+    canvas.begin_disabled = &ui_begin_disabled;
+    canvas.end_disabled = &ui_end_disabled;
+    canvas.tree_node = &ui_tree_node;
+    canvas.tree_pop = &ui_tree_pop;
+    canvas.tooltip = &ui_tooltip;
+    return canvas;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -284,10 +335,13 @@ int main(int argc, char** argv) {
     }
     const std::string mode = argc == 3 ? argv[2] : "trinity";
     if (mode != "trinity" && mode != "demo" && mode != "nxpinputtest" && mode != "nxpinputnone" && mode != "notice" &&
-        mode != "noticenone") {
+        mode != "noticenone" && mode != "corenotice" && mode != "corenoticenone" && mode != "corenoticebadsize" &&
+        mode != "corenoticebadversion" && mode != "corenoticenullpost") {
         std::fprintf(stderr, "unknown mode: %s\n", mode.c_str());
         return 2;
     }
+    const bool core_notice_mode = mode == "corenotice" || mode == "corenoticenone" || mode == "corenoticebadsize" ||
+                                  mode == "corenoticebadversion" || mode == "corenoticenullpost";
 
     ModuleHandle module = load_module(argv[1]);
     if (!module) {
@@ -332,6 +386,13 @@ int main(int argc, char** argv) {
         g.notice_stub = true;
         host.capabilities |= NXP_CAP_NOTICE;
     }
+    if (core_notice_mode && mode != "corenoticenone") {
+        g.notice_stub = true;
+        host.capabilities |= NXP_CAP_NOTICE;
+        if (mode == "corenoticebadsize") g_notice.size = 8;
+        else if (mode == "corenoticebadversion") g_notice.version = 0;
+        else if (mode == "corenoticenullpost") g_notice.post = nullptr;
+    }
     host.log = &host_log;
     host.get_interface = &host_get_interface;
 
@@ -342,27 +403,86 @@ int main(int argc, char** argv) {
     }
     if (mode == "notice" || mode == "noticenone") {
         if (mode == "notice") {
-            // The demo's worker finishes in about 200 ms and then posts a warning.
-            for (int i = 0; i < 120 && g.notices.size() < 3; ++i)
+            // The demo posts five synchronous notices at init, and its worker
+            // finishes after about 200 ms with one more warning.
+            for (int i = 0; i < 200 && notice_count() < 6; ++i)
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
+        // In fallback mode this runs while the demo's worker is still sleeping.
         desc->shutdown();
         bool ok = true;
         if (mode == "notice") {
-            ok = g.notices.size() == 3 && g.notices[0].first == NXP_LOG_INFO && g.notices[0].second == "Notice demo ready" &&
-                 g.notices[1].first == NXP_NOTICE_SUCCESS && g.notices[2].first == NXP_LOG_WARN &&
-                 g.notices[2].second == "Notice demo: background check finished";
-            std::printf("    notices %zu\n", g.notices.size());
+            const std::vector<std::pair<int, std::string>> expected = {
+                {NXP_LOG_INFO, "Notice demo: informational notice"},
+                {NXP_LOG_WARN, "Notice demo: warning notice"},
+                {NXP_LOG_ERROR, "Notice demo: error notice"},
+                {NXP_NOTICE_SUCCESS, "Notice demo: success notice"},
+                {NXP_LOG_INFO, "Notice demo: buffer copied before reuse"},
+                {NXP_LOG_WARN, "Notice demo: background task finished"},
+            };
+            const auto notices = snapshot_notices();
+            ok = notices == expected;
+            const size_t after_shutdown = notices.size();
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            ok = ok && snapshot_notices().size() == after_shutdown;
+            std::printf("    notices %zu\n", notices.size());
         } else {
-            ok = g.notices.empty() && any_log_contains("log fallback");
+            const size_t logs_after_shutdown = log_count();
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            ok = snapshot_notices().empty() && any_log_contains("log fallback") &&
+                 any_log_contains("[2] Notice demo: informational notice") &&
+                 any_log_contains("[1] Notice demo: warning notice") &&
+                 any_log_contains("[0] Notice demo: error notice") &&
+                 any_log_contains("[2] Notice demo: success notice") &&
+                 any_log_contains("[2] Notice demo: buffer copied before reuse") &&
+                 log_count() == logs_after_shutdown;
+            std::printf("    fallback logs %zu\n", log_count());
         }
         close_module(module);
         if (!ok) {
             std::fprintf(stderr, "notice demo did not use the expected host path (%s)\n", mode.c_str());
             return 1;
         }
-        std::printf("PASS: nxp.notice %s\n", mode == "notice" ? "receives info, success and a background warning" :
-                                                     "falls back to the log without advertising support");
+        std::printf("PASS: nxp.notice %s\n", mode == "notice" ? "receives every severity, reuses buffers and shuts down the worker" :
+                                                     "falls back to every severity in the log without late worker calls");
+        return 0;
+    }
+    if (core_notice_mode) {
+        if (!g.panel || g.panel_adds != 1) {
+            std::fprintf(stderr, "Trinity Core did not register its panel in notice mode\n");
+            close_module(module);
+            return 1;
+        }
+        NxpUiCanvas canvas = make_canvas();
+        g.text.clear();
+        g.panel(&canvas, g.panel_user);
+        const bool shows_available = any_text_contains("nxp.notice: host-rendered player notices available");
+        const bool shows_unavailable = any_text_contains("This host has no nxp.notice interface; notices fall back to the log.");
+
+        g.press_notice = true;
+        g.text.clear();
+        g.panel(&canvas, g.panel_user);
+        desc->shutdown();
+        bool ok = true;
+        const auto notices = snapshot_notices();
+        if (mode == "corenotice") {
+            ok = notices.size() == 1 && notices[0].first == NXP_LOG_INFO &&
+                 notices[0].second == "Trinity Core: host-rendered notices are available." &&
+                 any_log_contains("nxp.notice available") && any_log_contains("test notice posted to host") &&
+                 shows_available && !shows_unavailable;
+            std::printf("    core notices %zu\n", notices.size());
+        } else {
+            ok = notices.empty() && any_log_contains("nxp.notice unavailable") &&
+                 any_log_contains("test notice unavailable") && any_log_contains("falling back to log") &&
+                 !any_log_contains("test notice posted to host") && shows_unavailable && !shows_available;
+            std::printf("    core notices %zu (expected no submission)\n", notices.size());
+        }
+        close_module(module);
+        if (!ok) {
+            std::fprintf(stderr, "Trinity Core notice behavior failed (%s)\n", mode.c_str());
+            return 1;
+        }
+        std::printf("PASS: Trinity Core notice handling (%s)\n", mode.c_str());
         return 0;
     }
     if (!g.panel || g.panel_adds != 1 || !g.frame) {
@@ -423,23 +543,7 @@ int main(int argc, char** argv) {
     }
     const std::string speed_key = find_key_with_suffix(".speed");
 
-    NxpUiCanvas canvas{};
-    canvas.size = sizeof(canvas);
-    canvas.version = 1;
-    canvas.text = &ui_text;
-    canvas.text_disabled = &ui_text_disabled;
-    canvas.text_colored = &ui_text_colored;
-    canvas.checkbox = &ui_checkbox;
-    canvas.slider_float = &ui_slider_float;
-    canvas.slider_int = &ui_slider_int;
-    canvas.button = &ui_button;
-    canvas.same_line = &ui_same_line;
-    canvas.separator = &ui_separator;
-    canvas.begin_disabled = &ui_begin_disabled;
-    canvas.end_disabled = &ui_end_disabled;
-    canvas.tree_node = &ui_tree_node;
-    canvas.tree_pop = &ui_tree_pop;
-    canvas.tooltip = &ui_tooltip;
+    NxpUiCanvas canvas = make_canvas();
 
     g.text.clear();
     g.panel(&canvas, g.panel_user);

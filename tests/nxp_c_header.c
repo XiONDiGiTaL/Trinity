@@ -19,6 +19,7 @@
 int nxp_c_header_selfcheck(void) {
     NxpInputApi input;
     NxpCaptureApi capture;
+    NxpNoticeApi notice;
     NxpHostInfoApi host_info;
 
     memset(&input, 0, sizeof input);
@@ -33,6 +34,14 @@ int nxp_c_header_selfcheck(void) {
     capture.version = 1u;
     if (capture.request_png != NULL || capture.status != NULL) return 0;
     if (capture.size != NXP_CAPTURE_API_V1_SIZE) return 0;
+
+    memset(&notice, 0, sizeof notice);
+    notice.size = (uint32_t)sizeof notice;
+    notice.version = 1u;
+    if (notice.post != NULL) return 0;
+    if (notice.size != NXP_NOTICE_API_V1_SIZE) return 0;
+    if (offsetof(NxpNoticeApi, post) != 8) return 0;
+    if (NXP_NOTICE_SUCCESS != 4 || NXP_LOG_ERROR != 0 || NXP_LOG_WARN != 1 || NXP_LOG_INFO != 2 || NXP_LOG_DEBUG != 3) return 0;
 
     memset(&host_info, 0, sizeof host_info);
     host_info.size = (uint32_t)sizeof host_info;
@@ -52,6 +61,7 @@ int nxp_c_header_selfcheck(void) {
 
     if (strcmp(NXP_INTERFACE_INPUT, "nxp.input") != 0) return 0;
     if (strcmp(NXP_INTERFACE_CAPTURE, "nxp.capture") != 0) return 0;
+    if (strcmp(NXP_INTERFACE_NOTICE, "nxp.notice") != 0) return 0;
     if (strcmp(NXP_PLUGIN_ENTRY, "nxp_get_plugin") != 0) return 0;
     return 1;
 }

@@ -91,7 +91,11 @@ int main(int argc, char** argv) {
     constexpr const char* kProviderInterface = "example.provider.roster";
     constexpr const char* kModDir = "mods/RegistryExample";
 
-    NxModApi api{};
+    // The host table lives for the process lifetime: the compatibility
+    // adapter's atexit shutdown calls plugin shutdown after main has returned,
+    // so a stack-local table would dangle. Real hosts own their table for the
+    // whole process; this harness must do the same.
+    static NxModApi api{};
     api.version = 6;
     api.size = sizeof(NxModApi);
     api.game_id = "registry-test";

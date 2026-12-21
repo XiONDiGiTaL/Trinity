@@ -36,7 +36,10 @@ char g_host_label[64] = "Shared host";
 
 constexpr const char* kPluginId = "org.xion.trinity.core";
 constexpr const char* kPluginName = "Trinity Core";
-constexpr const char* kPluginVersion = "0.3.0";
+#ifndef TRINITY_VERSION_STRING
+#define TRINITY_VERSION_STRING "0.4.0"
+#endif
+constexpr const char* kPluginVersion = TRINITY_VERSION_STRING;
 
 struct House {
     const char* id;
@@ -317,9 +320,11 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
     if (ui->button("Test notice##trinity")) {
         if (g_notice && g_notice->post) {
             g_notice->post(NXP_LOG_INFO, "Trinity Core: host-rendered notices are available.");
-            log_line(NXP_LOG_INFO, "test notice posted");
+            log_line(NXP_LOG_INFO, "test notice posted to host");
         } else {
-            log_line(NXP_LOG_WARN, "test notice requested, but this host has no nxp.notice");
+            log_line(NXP_LOG_WARN,
+                     "test notice unavailable: this host has no nxp.notice; falling back to log: "
+                     "Trinity Core test notice");
         }
     }
     ui->same_line();
@@ -342,7 +347,8 @@ void draw_panel(const NxpUiCanvas* ui, void*) {
     if (!g_settings) ui->text_disabled("This host has no settings interface; changes are not persisted.");
     if (!g_frame) ui->text_disabled("This host has no frame interface; no per-frame work is running.");
     if (!g_files) ui->text_disabled("This host has no plugin-scoped file interface.");
-    if (!g_notice) ui->text_disabled("This host has no nxp.notice interface; notices fall back to the log.");
+    if (g_notice) ui->text("nxp.notice: host-rendered player notices available");
+    else ui->text_disabled("This host has no nxp.notice interface; notices fall back to the log.");
 }
 
 // The core's own services are available as soon as the module is loaded, the
@@ -373,6 +379,15 @@ int plugin_early(const NxpHostApi* host) {
     return NXP_OK;
 }
 
+const NxpNoticeApi* valid_notice_table(const void* raw) {
+    if (!raw) return nullptr;
+    const auto* table = static_cast<const NxpNoticeApi*>(raw);
+    // Size first: never read version or post from a table shorter than v1.
+    if (table->size < NXP_NOTICE_API_V1_SIZE) return nullptr;
+    if (table->version < 1 || !table->post) return nullptr;
+    return table;
+}
+
 int plugin_init(const NxpHostApi* host) {
     if (!host || host->abi_version != NXP_ABI_VERSION || host->size < NXP_HOST_API_V1_SIZE) return NXP_ERR_HOST_ABI;
     g_host = host;
@@ -386,8 +401,7 @@ int plugin_init(const NxpHostApi* host) {
     if (g_files && (g_files->version < 1 || g_files->size < NXP_FILE_API_V1_SIZE)) g_files = nullptr;
     g_frame = static_cast<const NxpFrameApi*>(nxp_get_interface(host, NXP_INTERFACE_FRAME, 1));
     if (g_frame && (g_frame->version < 1 || g_frame->size < NXP_FRAME_API_V1_SIZE)) g_frame = nullptr;
-    g_notice = static_cast<const NxpNoticeApi*>(nxp_get_interface(host, NXP_INTERFACE_NOTICE, 1));
-    if (g_notice && (g_notice->version < 1 || g_notice->size < NXP_NOTICE_API_V1_SIZE || !g_notice->post)) g_notice = nullptr;
+    g_notice = valid_notice_table(nxp_get_interface(host, NXP_INTERFACE_NOTICE, 1));
     g_graphics = static_cast<const NxpGraphicsApi*>(nxp_get_interface(host, NXP_INTERFACE_GRAPHICS, 1));
     if (g_graphics && (g_graphics->version < 1 || g_graphics->size < NXP_GRAPHICS_API_V1_SIZE || !g_graphics->capabilities ||
                        !g_graphics->info || !g_graphics->stats)) {
@@ -451,6 +465,14 @@ int plugin_init(const NxpHostApi* host) {
 void plugin_shutdown() {
     save_settings();
     log_line(NXP_LOG_INFO, "shutdown");
+    // Do not retain host interface pointers after orderly shutdown.
+    g_notice = nullptr;
+    g_ui = nullptr;
+    g_settings = nullptr;
+    g_frame = nullptr;
+    g_files = nullptr;
+    g_graphics = nullptr;
+    g_host = nullptr;
 }
 
 const NxpPluginDesc kDesc = {

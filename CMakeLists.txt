@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(trinity VERSION 0.3.0 LANGUAGES C CXX)
+project(trinity VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,6 +9,24 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # implementation does not; it needs only include/nxp/nxp.h.
 set(NXP_NXMOD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../EmblemWeave/engine/fefw-recomp"
     CACHE PATH "Checkout containing runtime/include/nxrt/mod_api.h and recomp/include/nxrecomp/ctx.h")
+
+# The compatibility adapter compiles against the host's public NxModApi header.
+# Verify the selected checkout is API 7 (with the appended notice callback), not
+# an older API 6 copy, before any target can silently compile without notices.
+set(TRINITY_NXMOD_HEADER "${NXP_NXMOD_ROOT}/runtime/include/nxrt/mod_api.h")
+if(NOT EXISTS "${TRINITY_NXMOD_HEADER}")
+    message(FATAL_ERROR
+        "NxModApi header not found at ${TRINITY_NXMOD_HEADER}. Set NXP_NXMOD_ROOT to an EmblemWeave/engine/fefw-recomp checkout with NxModApi 7 headers.")
+endif()
+file(STRINGS "${TRINITY_NXMOD_HEADER}" _trinity_nxmod_version_line REGEX "^#define[ \t]+NXMOD_API_VERSION[ \t]+[0-9]+")
+if(NOT _trinity_nxmod_version_line MATCHES "NXMOD_API_VERSION[ \t]+([0-9]+)")
+    message(FATAL_ERROR "Could not read NXMOD_API_VERSION from ${TRINITY_NXMOD_HEADER}")
+endif()
+set(TRINITY_NXMOD_API_VERSION "${CMAKE_MATCH_1}")
+if(TRINITY_NXMOD_API_VERSION LESS 7)
+    message(FATAL_ERROR
+        "Trinity requires the NxModApi 7 header (NXMOD_API_VERSION >= 7, including notice), but ${TRINITY_NXMOD_HEADER} is API ${TRINITY_NXMOD_API_VERSION}. Point NXP_NXMOD_ROOT at a NxModApi 7 checkout; do not build against an API 6 copy.")
+endif()
 
 option(TRINITY_BUILD_TESTS "Build the standalone host harness" ON)
 option(TRINITY_BUILD_DEMO "Build the minimal hello-panel plugin" ON)
@@ -192,6 +210,16 @@ if(TRINITY_BUILD_TESTS)
 
     add_test(NAME trinity_core_host_test
         COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" trinity)
+    add_test(NAME trinity_core_notice_test
+        COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" corenotice)
+    add_test(NAME trinity_core_notice_fallback_test
+        COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" corenoticenone)
+    add_test(NAME trinity_core_notice_bad_size_test
+        COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" corenoticebadsize)
+    add_test(NAME trinity_core_notice_bad_version_test
+        COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" corenoticebadversion)
+    add_test(NAME trinity_core_notice_null_post_test
+        COMMAND nxp_host_test "$<TARGET_FILE:trinity_core>" corenoticenullpost)
 
     add_executable(version_interface_test tests/version_interface_test.cpp)
     target_include_directories(version_interface_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

@@ -389,7 +389,8 @@ std::string make_elf64() {
     put32(img, 0x380 + 48, 12);
     img[0x380 + 48 + 4] = 0x12;
     put16(img, 0x380 + 48 + 6, 1);
-    const std::string comment("GCC: (GNU) 14.2.0\0", 20);
+    static const char kComment[] = "GCC: (GNU) 14.2.0";
+    const std::string comment(kComment, sizeof(kComment));
     std::memcpy(&img[0x3d0], comment.data(), comment.size());
     auto sh = [&](int i) { return static_cast<size_t>(0x100 + i * 64); };
     auto set_sh = [&](int i, uint32_t name, uint32_t type, uint64_t off, uint64_t sz, uint32_t link,

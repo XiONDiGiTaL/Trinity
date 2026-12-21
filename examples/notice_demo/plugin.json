@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "org.trinity.notice-demo",
   "name": "Notice Demo",
-  "version": "0.1.0",
-  "description": "Host-rendered player notifications, capability fallback and a safe background notice.",
+  "version": "0.2.0",
+  "description": "Host-rendered player notifications: all severity levels, buffer reuse, capability fallback and a safe background notice.",
   "authors": [
     "XiONDiGiTaL"
   ],

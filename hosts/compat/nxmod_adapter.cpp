@@ -33,6 +33,18 @@
 #include "nxrt/mod_api.h"
 #include "trinity/registry_client.h"
 
+// The adapter must compile against the real NxModApi 7 header. An older API 6
+// header in an external checkout must fail the build instead of silently
+// compiling out the appended notice callback.
+#if !defined(NXMOD_API_VERSION) || (NXMOD_API_VERSION < 7)
+#error "Trinity requires the NxModApi 7 header (NXMOD_API_VERSION >= 7, including the appended notice callback)"
+#endif
+static_assert(offsetof(NxModApi, version) == 0, "NxModApi keeps version first");
+static_assert(offsetof(NxModApi, size) == sizeof(uint32_t), "NxModApi keeps size second");
+static_assert(offsetof(NxModApi, notice) == offsetof(NxModApi, get_interface) +
+                  sizeof(void (*)(const NxModApi*, int, const char*)),
+              "NxModApi 7 appends notice after get_interface without moving older members");
+
 namespace {
 
 constexpr const char* kSettingsFile = ".nxp-settings.ini";
@@ -54,6 +66,7 @@ bool g_settings_available = false;
 bool g_files_available = false;
 bool g_frame_available = false;
 bool g_notice_available = false;
+const NxpNoticeApi* g_native_notice = nullptr;
 bool g_initialized = false;
 
 std::mutex g_settings_mu;
@@ -112,8 +125,40 @@ void detect_host() {
     g_host_version = "nxmod-api-" + std::to_string(g_api ? g_api->version : 0);
 }
 
+// NxModApi tables only grow at the end. Check the runtime's declared size
+// before reading any member added after the API version that table came from,
+// so a real API 3-6 table with a smaller sizeof is never read out of bounds.
+bool has_log_field() {
+    return g_api && g_api->size >= offsetof(NxModApi, log) + sizeof(g_api->log);
+}
+
+bool has_frame_field() {
+    return g_api && g_api->size >= offsetof(NxModApi, on_frame) + sizeof(g_api->on_frame);
+}
+
+bool has_file_fields() {
+    return g_api && g_api->size >= offsetof(NxModApi, read_file) + sizeof(g_api->read_file) &&
+           g_api->size >= offsetof(NxModApi, write_file) + sizeof(g_api->write_file);
+}
+
+bool has_panel_fields() {
+    return g_api && g_api->version >= 4 &&
+           g_api->size >= offsetof(NxModApi, add_panel) + sizeof(g_api->add_panel) &&
+           g_api->size >= offsetof(NxModApi, panel_visible) + sizeof(g_api->panel_visible);
+}
+
+bool has_get_interface_field() {
+    return g_api && g_api->version >= 6 &&
+           g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface);
+}
+
+bool has_notice_field() {
+    return g_api && g_api->version >= 7 &&
+           g_api->size >= offsetof(NxModApi, notice) + sizeof(g_api->notice);
+}
+
 void host_log(const NxpHostApi*, int level, const char* message) {
-    if (!g_api || !g_api->log) return;
+    if (!has_log_field() || !g_api->log) return;
     if (level < NXP_LOG_ERROR) level = NXP_LOG_ERROR;
     if (level > NXP_LOG_DEBUG) level = NXP_LOG_DEBUG;
     g_api->log(g_api, level, message ? message : "");
@@ -134,7 +179,7 @@ std::string* find_setting(const char* key) {
 }
 
 void load_settings() {
-    if (!g_api || !g_api->read_file) return;
+    if (!has_file_fields() || !g_api->read_file) return;
     const std::string path = join(g_plugin_dir, kSettingsFile);
     const int64_t size = g_api->read_file(path.c_str(), nullptr, 0);
     if (size <= 0) return;
@@ -157,7 +202,7 @@ void load_settings() {
 }
 
 int flush_locked() {
-    if (!g_api || !g_api->write_file) return 0;
+    if (!has_file_fields() || !g_api->write_file) return 0;
     std::string text;
     for (const auto& [key, value] : g_settings) {
         text += key;
@@ -231,14 +276,14 @@ std::string resolve_plugin_path(const char* path) {
 }
 
 int64_t file_read(const char* path, void* buf, uint64_t cap) {
-    if (!g_api || !g_api->read_file) return -1;
+    if (!has_file_fields() || !g_api->read_file) return -1;
     const std::string full = resolve_plugin_path(path);
     if (full.empty()) return -1;
     return g_api->read_file(full.c_str(), buf, cap);
 }
 
 int file_write(const char* path, const void* data, uint64_t size) {
-    if (!g_api || !g_api->write_file) return 0;
+    if (!has_file_fields() || !g_api->write_file) return 0;
     const std::string full = resolve_plugin_path(path);
     if (full.empty()) return 0;
     return g_api->write_file(full.c_str(), data, size) ? 1 : 0;
@@ -265,7 +310,7 @@ void panel_trampoline(const NxModUi* host_ui, void* user) {
 }
 
 int panel_add(const char* title, NxpPanelFn fn, void* user) {
-    if (!g_api || !g_api->add_panel || !title || !*title || !fn) return 0;
+    if (!has_panel_fields() || !g_api->add_panel || !title || !*title || !fn) return 0;
     auto* binding = new PanelBinding{fn, user};
     if (!g_api->add_panel(title, &panel_trampoline, binding)) {
         delete binding;
@@ -275,7 +320,7 @@ int panel_add(const char* title, NxpPanelFn fn, void* user) {
 }
 
 int panel_visible() {
-    return g_api && g_api->panel_visible ? g_api->panel_visible() : 0;
+    return has_panel_fields() && g_api->panel_visible ? g_api->panel_visible() : 0;
 }
 
 struct FrameBinding {
@@ -289,45 +334,46 @@ void frame_trampoline(::Ctx*, void* user) {
 }
 
 int frame_on_frame(NxpFrameFn fn, void* user) {
-    if (!g_api || !g_api->on_frame || !fn) return 0;
+    if (!has_frame_field() || !g_api->on_frame || !fn) return 0;
     auto* binding = new FrameBinding{fn, user};
     g_api->on_frame(&frame_trampoline, binding);
     return 1;
 }
 
-// NxModApi v7 notice: the adapter forwards to the per-mod table so the host
-// attributes the notice to this mod. Older hosts that implement nxp.notice
-// natively are forwarded to directly; hosts with neither do not advertise the
-// capability and get_interface answers NULL.
+// NxModApi v7 notice: forward to the per-mod table and keep its original api
+// pointer so the host attributes the notice to this mod. A v6 host that
+// exposes a valid native nxp.notice table is forwarded to its validated table.
+// Hosts with neither do not advertise the capability and get_interface answers
+// NULL; the plugin then uses its ordinary logging fallback.
 bool native_notice_available() {
-#if defined(NXMOD_API_VERSION) && (NXMOD_API_VERSION >= 7)
-    if (g_api && g_api->version >= 7 && g_api->size >= offsetof(NxModApi, notice) + sizeof(g_api->notice) && g_api->notice)
-        return true;
-#endif
-    return false;
+    return has_notice_field() && g_api->notice != nullptr;
 }
 
 const void* native_get_interface(const char* name, uint32_t version) {
-    if (g_api && g_api->version >= 6 && g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface) &&
-        g_api->get_interface)
-        return g_api->get_interface(g_api, name, version);
+    if (has_get_interface_field() && g_api->get_interface) return g_api->get_interface(g_api, name, version);
     return nullptr;
 }
 
+const NxpNoticeApi* validate_native_notice(const void* raw) {
+    if (!raw) return nullptr;
+    const auto* table = static_cast<const NxpNoticeApi*>(raw);
+    // Check the declared size first: a table shorter than v1 must not have its
+    // version or post member read.
+    if (table->size < NXP_NOTICE_API_V1_SIZE) return nullptr;
+    if (table->version < 1 || !table->post) return nullptr;
+    return table;
+}
+
 void notice_post(int level, const char* text) {
-    if (!text) return;
-#if defined(NXMOD_API_VERSION) && (NXMOD_API_VERSION >= 7)
+    if (!text || !*text) return;
+    if (level < NXP_LOG_ERROR || level > NXP_NOTICE_SUCCESS) level = NXP_LOG_INFO;
     if (native_notice_available()) {
         g_api->notice(g_api, level, text);
         return;
     }
-#endif
-    if (const void* raw = native_get_interface(NXP_INTERFACE_NOTICE, 1)) {
-        const auto* native = static_cast<const NxpNoticeApi*>(raw);
-        if (native->size >= NXP_NOTICE_API_V1_SIZE && native->version >= 1 && native->post) {
-            native->post(level, text);
-            return;
-        }
+    if (g_native_notice && g_native_notice->post) {
+        g_native_notice->post(level, text);
+        return;
     }
     host_log(nullptr, NXP_LOG_WARN, "this host has no on-screen notification interface; notice not shown");
 }
@@ -346,9 +392,7 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
         // Prefer a native NxModApi v6 provider when the host has one; otherwise
         // resolve the already-loaded Trinity module. Never create a registry
         // in the plugin itself.
-        if (g_api && g_api->version >= 6 &&
-            g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface) &&
-            g_api->get_interface) {
+        if (has_get_interface_field() && g_api->get_interface) {
             if (const void* native = g_api->get_interface(g_api, name, version)) return native;
         }
         return trinity_client_registry(version);
@@ -359,15 +403,15 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
     // those names on its own.
     if (std::strcmp(name, NXP_INTERFACE_INPUT) == 0 || std::strcmp(name, NXP_INTERFACE_CAPTURE) == 0 ||
         std::strcmp(name, NXP_INTERFACE_RENDER) == 0 || std::strcmp(name, NXP_INTERFACE_GRAPHICS) == 0) {
-        if (g_api && g_api->version >= 6 && g_api->get_interface) return g_api->get_interface(g_api, name, version);
+        if (has_get_interface_field() && g_api->get_interface) return g_api->get_interface(g_api, name, version);
         return nullptr;
     }
     if (std::strcmp(name, NXP_INTERFACE_NOTICE) == 0) {
         if (version > 1) return nullptr;
         if (native_notice_available()) return &g_notice_api;
-        // A host with a native nxp.notice table but no NxModApi v7 notice:
-        // forward so the plugin still gets the host's notification styling.
-        return native_get_interface(NXP_INTERFACE_NOTICE, version);
+        // A host with a validated native nxp.notice table but no NxModApi v7
+        // notice: forward to the validated table. Invalid tables answer NULL.
+        return g_native_notice;
     }
     if (version > 1) return nullptr;
     if (std::strcmp(name, NXP_INTERFACE_HOST) == 0) return &g_host_info;
@@ -382,10 +426,10 @@ const void* host_get_interface(const NxpHostApi*, const char* name, uint32_t ver
 void build_host(NxpHostApi* host) {
     detect_host();
 
-    g_ui_available = g_api->version >= 4 && g_api->add_panel && g_api->panel_visible;
-    g_settings_available = g_api->version >= 3 && g_api->read_file && g_api->write_file;
-    g_files_available = g_api->version >= 3 && g_api->read_file && g_api->write_file;
-    g_frame_available = g_api->on_frame != nullptr;
+    g_ui_available = has_panel_fields() && g_api->add_panel && g_api->panel_visible;
+    g_settings_available = g_api->version >= 3 && has_file_fields() && g_api->read_file && g_api->write_file;
+    g_files_available = g_api->version >= 3 && has_file_fields() && g_api->read_file && g_api->write_file;
+    g_frame_available = has_frame_field() && g_api->on_frame != nullptr;
 
     g_ui = {sizeof(NxpUiApi), 1, &panel_add, &panel_visible};
     g_settings_api = {sizeof(NxpSettingsApi), 1, &settings_get_int, &settings_set_int,
@@ -403,14 +447,14 @@ void build_host(NxpHostApi* host) {
     host->capabilities |= NXP_CAP_NXMOD;
     if (trinity_client_available()) host->capabilities |= NXP_CAP_REGISTRY;
     // Ask the native host whether it really has these; the bits are advisory and
-    // get_interface stays authoritative.
-    if (g_api->version >= 6 && g_api->size >= offsetof(NxModApi, get_interface) + sizeof(g_api->get_interface) && g_api->get_interface) {
-        g_input_available = g_api->get_interface(g_api, NXP_INTERFACE_INPUT, 1) != nullptr;
-        g_capture_available = g_api->get_interface(g_api, NXP_INTERFACE_CAPTURE, 1) != nullptr;
-    }
+    // get_interface stays authoritative. Validate any native nxp.notice table
+    // before advertising it or returning it to a plugin.
+    g_input_available = native_get_interface(NXP_INTERFACE_INPUT, 1) != nullptr;
+    g_capture_available = native_get_interface(NXP_INTERFACE_CAPTURE, 1) != nullptr;
     g_render_available = native_get_interface(NXP_INTERFACE_RENDER, 1) != nullptr;
     g_graphics_available = native_get_interface(NXP_INTERFACE_GRAPHICS, 1) != nullptr;
-    g_notice_available = native_notice_available() || native_get_interface(NXP_INTERFACE_NOTICE, 1) != nullptr;
+    g_native_notice = validate_native_notice(native_get_interface(NXP_INTERFACE_NOTICE, 1));
+    g_notice_available = native_notice_available() || g_native_notice != nullptr;
     g_notice_api = {sizeof(NxpNoticeApi), 1, &notice_post};
     if (g_notice_available) host->capabilities |= NXP_CAP_NOTICE;
     if (g_input_available) host->capabilities |= NXP_CAP_INPUT;
@@ -437,6 +481,20 @@ void shutdown_once() {
     if (!g_initialized) return;
     g_initialized = false;
     if (g_desc && g_desc->shutdown) g_desc->shutdown();
+    // Drop every retained host pointer after the plugin ran its shutdown. A
+    // host that still holds an old callback cannot make the adapter call into a
+    // torn-down runtime; later notice calls have no interface to reach.
+    g_native_notice = nullptr;
+    g_notice_available = false;
+    g_ui_available = false;
+    g_settings_available = false;
+    g_files_available = false;
+    g_frame_available = false;
+    g_input_available = false;
+    g_capture_available = false;
+    g_render_available = false;
+    g_graphics_available = false;
+    g_api = nullptr;
 }
 
 // The layout of NxpUiCanvas v1 is intentionally a copy of NxModUi v4. These
@@ -474,8 +532,10 @@ extern "C" const NxpPluginDesc* nxp_get_plugin(uint32_t host_abi_version);
 // NxpPluginDesc carries the appended `early` callback.
 NXMOD_EXPORT int nxmod_early(const NxModApi* api, const char* mod_dir) {
     if (!api || !mod_dir || !*mod_dir) return 1;
+    if (api->size < sizeof(uint32_t) * 2) return 1;
 
     g_api = api;
+    g_native_notice = nullptr;
     g_plugin_dir = mod_dir;
     detect_host();
 
@@ -502,9 +562,12 @@ NXMOD_EXPORT int nxmod_early(const NxModApi* api, const char* mod_dir) {
 
 NXMOD_EXPORT int nxmod_init(const NxModApi* api, const char* mod_dir) {
     if (!api || !mod_dir || !*mod_dir) return 1;
+    if (api->size < sizeof(uint32_t) * 2) return 1;
 
     g_api = api;
+    g_native_notice = nullptr;
     g_plugin_dir = mod_dir;
+    g_initialized = false;
     detect_host();
 
     const NxpPluginDesc* desc = nxp_get_plugin(NXP_ABI_VERSION);
@@ -529,4 +592,12 @@ NXMOD_EXPORT int nxmod_init(const NxModApi* api, const char* mod_dir) {
     g_initialized = true;
     std::atexit(&shutdown_once);
     return 0;
+}
+
+// EmblemWeave's optional play-mode-stop export. Hosts that know it call it
+// once so a plugin can join workers and release host state before its hooks,
+// callbacks and panels are removed. Older hosts ignore the extra export and
+// rely on process exit. Repeated calls are safe no-ops.
+NXMOD_EXPORT void nxmod_shutdown(void) {
+    shutdown_once();
 }

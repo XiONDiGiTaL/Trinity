@@ -19,6 +19,10 @@ static_assert(NXP_CAPTURE_API_V1_SIZE == sizeof(NxpCaptureApi), "nxp.capture v1 
 static_assert(NXP_RENDER_API_V1_SIZE == sizeof(NxpRenderApi), "nxp.render v1 size covers every member");
 static_assert(NXP_NOTICE_API_V1_SIZE == sizeof(NxpNoticeApi), "nxp.notice v1 size covers every member");
 static_assert(offsetof(NxpNoticeApi, post) == 8, "nxp.notice post follows size and version");
+static_assert(NXP_LOG_ERROR == 0 && NXP_LOG_WARN == 1 && NXP_LOG_INFO == 2 && NXP_LOG_DEBUG == 3,
+              "logging severities keep their documented values");
+static_assert(NXP_NOTICE_SUCCESS == 4 && NXP_NOTICE_SUCCESS != NXP_LOG_DEBUG,
+              "the optional success notice style does not collide with logging levels");
 static_assert(NXP_RENDER_FRAME_INFO_V1_SIZE == sizeof(NxpRenderFrameInfo), "the frame info is exactly the reported size");
 static_assert(NXP_RENDER_GRADE_V1_SIZE == offsetof(NxpRenderGrade, gamma),
               "the original grade ends after highlights");
