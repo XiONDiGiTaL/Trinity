@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-Trinity is a shared code-mod compatibility layer and plugin interface for three independent recompilation projects. It gives plugin authors one source-level contract without forcing the hosts to share a UI toolkit, a launcher technology or a game runtime.
+Trinity is the shared code-mod compatibility layer maintained for EmblemWeave, fefw-recomp and ObeliskChamber. It gives mods used across these three projects one source-level contract without forcing the hosts to share a UI toolkit, launcher technology or game runtime. It is not intended as a general-purpose integration framework for unrelated hosts.
 
 The architecture has four rules:
 
@@ -85,7 +85,7 @@ A host returns the requested version or a compatible later version, or `NULL`. A
 - `NXP_ABI_VERSION` changes only for a breaking change to the root contract.
 - `NXMOD_API_VERSION` is not changed merely to advertise NXP.
 - Existing `nxmod_init` mods remain loadable.
-- The adapter compiles against an NxModApi 7 header (configuration and compile-time checks enforce it), but reads a runtime's appended members only when the runtime's declared `size` covers them. This keeps one build compatible with API 3 through 7 tables.
+- The adapter is compiled against the current EmblemWeave NxModApi 7 headers so it can recognize the newest appended member. This is a build-time dependency, not a runtime requirement for every host. At runtime it checks the reported version and declared table size before reading appended members, preserving compatibility with API 3, 4, 5, 6 and 7 tables. fefw-recomp and ObeliskChamber may remain on API 6.
 
 The current interfaces are all version 1:
 
