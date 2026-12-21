@@ -202,8 +202,9 @@ supported by this binary.
   registered its panel; the panel was not drawn and no gameplay was exercised.
 - The Trinity panel registers, but a windowed capture of the panel is still
   pending.
-- No live game-window check of a Trinity notice has been made. EmblemWeave API 7
-  source implements the callback, native interface, queue and overlay, but
-  published/installed API 6 runtimes and the current ObeliskChamber and
-  fefw-recomp headers do not expose notices; those hosts log the fallback.
+- A live native Linux EmblemWeave window copy was checked on 21 December 2026:
+  its API 7 run rendered the notice demo's cards on the title screen, and an
+  API 6 host-surface copy logged the fallback with no card. The panel, gameplay
+  past the title screen and ObeliskChamber/fefw-recomp on-screen notices remain
+  unverified; those hosts log the fallback. See COMPATIBILITY.md section 2f.
 - No gameplay hooks, guest memory access or save behavior are added by Trinity.

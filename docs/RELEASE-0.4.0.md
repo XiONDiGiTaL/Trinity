@@ -76,13 +76,22 @@ Checked from public headers and runtime source on 21 December 2026:
   API 5 respectively. They expose neither notice mechanism; their lookup
   registers `obeliskchamber.list` and the `nxp.nxmod` resolver.
 
-No live windowed or gameplay run has visually observed a Trinity notice. The
-compatibility harnesses prove the ABI, adapter, concurrency, fallback and
-shutdown behavior with simulated hosts; they do not replace a live host run.
-ObeliskChamber and fefw-recomp need their own native runtime notice
-implementation before they can render on-screen notices. Installing Trinity
-alone does not add an overlay to either host. Full evidence is in
-[COMPATIBILITY.md](COMPATIBILITY.md).
+On 21 December 2026 a copy of the native Linux EmblemWeave developer runtime
+was run in a 1280x720 window. On API 7 (`nxmod-api-7`), Trinity Core 0.4.0
+logged `nxp.notice available` and the notice demo's error, warning,
+background-worker warning, info and success cards appeared over the title
+screen in presented-frame captures; the run ended through the runtime's deadline
+teardown (exit 124). On an API 6 host-surface copy of the same runtime
+(NxModApi version 6, size 208, no notice callback, `nxp.notice` lookup NULL),
+Trinity logged `nxmod-api-6` and `nxp.notice unavailable`, the demo used its
+log fallback at the matching severities, and no notice card appeared. The
+published 0.1.47 API 6 Linux runtime boots the window but its code-mod loader
+scans `exefs/*.dll` only, so it cannot load ELF `.so` mods on Linux. Panel
+drawing, gameplay past the title screen, exclusive fullscreen, Steam
+Deck/Proton, and native notice rendering in ObeliskChamber or fefw-recomp
+remain unverified; those hosts still need their own runtime notice
+implementation. Full evidence is in [COMPATIBILITY.md](COMPATIBILITY.md)
+section 2f.
 
 ## Registry, compatibility and tests
 

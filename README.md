@@ -199,7 +199,7 @@ They back `nxp.input` and `nxp.capture` in a host and are tested directly (`host
 
 | Host | Launcher | Code-mod API (source / tested runtime) | Native player notices | Trinity integration |
 | --- | --- | --- | --- | --- |
-| EmblemWeave | Native egui / Rust | `NxModApi` 7 in `v0.1.48-beta.1` and current source; API 6 in the 0.3.0 runtime run; API 4 in 0.2.0 runs | API 7 `notice` callback and native `nxp.notice` in API 7 source, with host queue and overlay; no live Trinity notice was visually observed | Native Trinity page; compatibility adapter; NXP panel registered; notice calls forward to the per-mod callback on API 7 and fall back to logs on API 6 runtimes |
+| EmblemWeave | Native egui / Rust | `NxModApi` 7 in `v0.1.48-beta.1` and current source; API 6 in the 0.3.0 runtime run and API 6 host-surface copy; API 4 in 0.2.0 runs | API 7 `notice` callback and native `nxp.notice`; 21 December 2026 live native Linux window copy rendered ERROR, WARNING, INFO and SUCCESS demo cards on the title screen, while an API 6 host-surface copy logged the fallback and drew no card | Native Trinity page; compatibility adapter; NXP panel registered and live API 7/API 6 adaptation observed in window copies; notice calls forward to the per-mod callback on API 7 and fall back to logs on API 6 |
 | fefw-recomp | Tauri 2 / Vite | `NxModApi` 6 in `v0.7.0-beta.1` and master; API 3 in the 0.2.13 runtime run | None exposed; only the `nxp.nxmod` lookup resolver | Host-styled Tauri page adapter; Trinity Core loaded headless on 0.2.13; `nxp.notice` is absent and plugins log a fallback until the host adds native notice support |
 | ObeliskChamber | Tauri 2 / Vite | `NxModApi` 6 in `v0.5.0` and master; API 5 in the 0.3.2 runtime run | None exposed; only `obeliskchamber.list` and the `nxp.nxmod` lookup resolver | Panel-styled Tauri page adapter; Trinity Core panel registered headless on 0.3.2; `nxp.notice` is absent and plugins log a fallback until the host adds native notice support |
 
@@ -292,10 +292,11 @@ optional `nxp.notice` interface (`NXP_CAP_NOTICE`). The host owns rendering, pla
 timing, queueing and shutdown; the call is thread-safe and copies and sanitises the UTF-8 text before returning.
 The compatibility adapter forwards to the per-mod v7 callback or a validated native `nxp.notice` table. A host
 without either mechanism gets no capability bit, returns `NULL` from `get_interface`, and plugins fall back to
-logging. EmblemWeave's API 7 source implements the callback, native table, bounded queue and overlay; its live
-notice rendering has not been visually verified, and the current ObeliskChamber and fefw-recomp runtimes expose
-no notice mechanism, so installing Trinity alone does not enable on-screen notices there.
-See [`docs/NXP.md`](docs/NXP.md) section 4.0, [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) section 2e,
+logging. EmblemWeave's API 7 runtime implements the callback, native table, bounded queue and overlay; a 21 December
+2026 copy of the native Linux developer runtime rendered the demo's error, warning, info and success cards on the
+game's title screen, while an API 6 host-surface copy logged the fallback with no card. The current ObeliskChamber and
+fefw-recomp runtimes expose no notice mechanism, so installing Trinity alone does not enable on-screen notices there.
+See [`docs/NXP.md`](docs/NXP.md) section 4.0, [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) section 2f,
 [`examples/notice_demo/`](examples/notice_demo/notice_demo.cpp) and [`docs/DEVELOPING.md`](docs/DEVELOPING.md)
 for notice, background-work, capability-check, legacy-compatibility and Windows/Linux build recipes.
 
@@ -381,15 +382,14 @@ dependencies) and `assets/`. The reference implementation is `plugins/trinity_co
 - **No module unload.** An update applies on restart. The compatibility adapter and the registry rely on
   process-lifetime storage, which is only safe while this holds.
 - **`NxModApi` 3 has no panel slot**, so a plugin on the fefw-recomp 0.2.13 runtime runs headless. The current fefw-recomp and ObeliskChamber `v0.7.0-beta.1`/`v0.5.0` source headers are API 6 but still expose no notice callback or native `nxp.notice`; actual on-screen notices on those hosts require a host runtime change.
-- **No live visual notice run yet.** The API 7 notice callback, native interface, queue and overlay exist in EmblemWeave source and are covered by its own tests and Trinity's fake-host tests; Trinity's notice demo has not been observed drawing in a live game window.
+- **Live notice checks cover the EmblemWeave title screen only.** On 21 December 2026 a native Linux API 7 EmblemWeave window copy rendered the demo's error, warning, background-warning, info and success cards, and an API 6 host-surface copy logged the fallback with no card. Panel drawing, the Test notice button, gameplay past the title screen and ObeliskChamber/fefw-recomp notice rendering remain unverified. The published 0.1.47 API 6 Linux runtime boots a window but cannot load ELF `.so` mods.
 - **No gameplay interface.** Trinity exposes no game-state or gameplay hooks; a mod that needs them uses the host's own
   API directly.
 - **`nxp.render` is host-owned effects only.** No image, device, queue or shader handle crosses the boundary, and no
   window run with a plugin driving the grade has been recorded yet.
 - **`nxp.capture` needs a bound renderer.** A launcher-only or headless process returns `NULL` and a plugin must ask
   again when play starts.
-- **Linux gameplay with code mods is unverified.** The `.so` builds, exports and loads in the native harness; EmblemWeave's Linux runtime has loader tests for ELF `.so` mods, but no live gameplay run with a ported mod has been
-  exercised. Steam Deck and Proton are untested.
+- **Linux gameplay with code mods is unverified.** The `.so` builds, exports and loads in the native harness, and native Linux EmblemWeave window copies reached the title screen with code mods (COMPATIBILITY.md section 2f), but no gameplay run with a ported mod has been exercised. Steam Deck and Proton are untested.
 - **Native plugins are trusted code.** Path checks and manifest validation reduce accidents; they do not contain
   malicious DLLs.
 - **Registry names are a cooperative claim, not authentication.** Any loaded module can claim a canonical provider name

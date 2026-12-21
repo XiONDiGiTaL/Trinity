@@ -273,15 +273,18 @@ inspection on 21 December 2026 established:
 
 | Host source / release | NxModApi | NxModApi `notice` | Native `nxp.notice` | Trinity adaptation |
 | --- | --- | --- | --- | --- |
-| EmblemWeave `v0.1.48-beta.1` and current source | 7 | Yes, source | Yes, source | Case A; host overlay and queue are source-audited, but Trinity notices have not been visually observed in a live game window |
-| EmblemWeave 0.1.43 / 0.1.47 installed/runtime lineage | 6 | No | No | Case C; log fallback only |
+| EmblemWeave `v0.1.48-beta.1` and current source | 7 | Yes, source | Yes, source | Case A; a 21 December 2026 live native Linux window copy rendered the demo's error, warning, background-warning, info and success cards on the title screen (COMPATIBILITY.md section 2f) |
+| EmblemWeave 0.1.43 / 0.1.47 installed/runtime lineage | 6 | No | No | Case C; log fallback only; a 21 December 2026 API 6 host-surface copy confirmed fallback and no card |
 | fefw-recomp `v0.7.0-beta.1` and master (0.2.13 runtime is API 3) | 6 (3 in 0.2.13) | No | No (only `nxp.nxmod` lookup) | Case C; log fallback only |
 | ObeliskChamber `v0.5.0` and master (0.3.2 runtime is API 5) | 6 (5 in 0.3.2) | No | No (only `obeliskchamber.list` and `nxp.nxmod` lookup) | Case C; log fallback only |
 
 EmblemWeave's API 7 runtime provides the native queue and overlay drawing in
-source (`mod_notice.cpp`, `mod_interfaces.cpp`, `mods_dll.cpp`, `gfx/overlay.cpp`);
-its overlay test is not a Trinity live-game test and no exclusive-fullscreen or
-windowed gameplay rendering is claimed here. Installing Trinity on
+source (`mod_notice.cpp`, `mod_interfaces.cpp`, `mods_dll.cpp`, `gfx/overlay.cpp`).
+On 21 December 2026 a copy of the native Linux developer runtime was run in a
+1280x720 window: Trinity notices rendered over the title screen on API 7, while
+an API 6 host-surface copy took the log fallback and drew no card
+([COMPATIBILITY.md](COMPATIBILITY.md) section 2f). Gameplay past the title
+screen and exclusive fullscreen were not exercised. Installing Trinity on
 ObeliskChamber or fefw-recomp does **not** enable on-screen notices: those hosts
 must add equivalently bounded, thread-safe native notice support (the API 7
 `notice` callback or a native `nxp.notice` table) and render it through their own
@@ -746,7 +749,7 @@ The installed EmblemWeave play executable from 15 November 2026 lacks `nxmod_ini
 - dependency resolution or load ordering;
 - in-process reload or unload;
 - exception containment by the host;
-- live gameplay verification of the notice overlay (the Linux `.so` builds and passes the host-harness tests; EmblemWeave's API 7 source and its own headless overlay test implement drawing, but Trinity notices have not been visually observed in a live game window);
+- notice rendering in actual gameplay past the EmblemWeave title screen, in exclusive fullscreen, or on ObeliskChamber/fefw-recomp (live title-screen notice cards on a native Linux EmblemWeave API 7 copy and API 6 host-surface fallback were observed on 21 December 2026; see COMPATIBILITY.md section 2f);
 - on-screen notices on ObeliskChamber or fefw-recomp until those host runtimes implement an API 7 `notice` callback or a compatible native `nxp.notice` table and render it; Trinity alone does not add an overlay to a host;
 - persistent or dismissible notices, per-mod notice preferences, categories, duplicate keys and notice sounds (future work; the first contract is non-interactive and host-controlled);
 - package signing or a registry;

@@ -17,7 +17,7 @@
       "accent": "#3f80ff",
       "status": "Runtime verified",
       "tone": "ok",
-      "evidence": "The 0.2.0 build loaded an NXP panel and persisted settings. The installed runtime loaded 0.3.0 on API 6 and an example provider/consumer exchanged a registry table. API 7 source (v0.1.48-beta.1) adds the v7 notice callback and native nxp.notice; its overlay and host queue have source/headless tests, but Trinity's notices were not observed in a live game window.",
+      "evidence": "The 0.2.0 build loaded an NXP panel and persisted settings. The installed runtime loaded 0.3.0 on API 6 and an example provider/consumer exchanged a registry table. API 7 source (v0.1.48-beta.1) adds the v7 notice callback and native nxp.notice; a 21 December 2026 native Linux window copy rendered the demo's error, warning, background-warning, info and success cards on the title screen, and an API 6 host-surface copy logged the fallback with no card.",
       "adapter": "Native egui page and NXP host adapter",
       "listings": 5
     },

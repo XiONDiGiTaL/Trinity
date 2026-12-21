@@ -182,10 +182,11 @@ forwards to NxModApi 7 `notice` (preserving the per-mod `api` pointer for owner
 attribution) or to a validated native `nxp.notice` table, and adds no second
 queue. If a host has neither, the capability bit stays clear, the lookup returns
 `NULL`, and the plugin falls back to logging. EmblemWeave API 7 source provides
-the callback, native table, bounded queue and overlay; ObeliskChamber and
-fefw-recomp currently need a native runtime implementation before their
-installing Trinity can enable notices, and no live visual Trinity notice run is
-claimed.
+the callback, native table, bounded queue and overlay. A native Linux EmblemWeave
+API 7 window copy rendered Trinity demo cards on the title screen on 21 December
+2026, and an API 6 host-surface copy logged the fallback; ObeliskChamber and
+fefw-recomp still need a native runtime implementation before installing Trinity
+can enable notices there (COMPATIBILITY.md section 2f).
 
 NXP v1 is not the final UI. It has no tabs, tables, text inputs, dropdowns, dialogs or custom rendering. Headings, selectable rows and progress bars were considered for a canvas v2, but they are compositions of `separator`, `button` and a disabled `slider_float`, so an ABI version would only gate behavior every v1 host already supports. The canvas stays at version 1 until a host provides real text-input or image primitives that need a richer table. `docs/NXP.md` has the composition recipes.
 
@@ -318,7 +319,7 @@ Code signing, a reviewed registry and automatic revocation are future work.
 | Registry service | `src/registry.cpp` | Implemented; process-wide singleton in the runtime module |
 | Registry discovery client | `src/registry_client.cpp` | Implemented; no module loading |
 | Compatibility host | `hosts/compat/nxmod_adapter.cpp` | Implemented; size-safe API 3–7 mapping, validated native notice forwarding, `nxmod_shutdown`; loaded in EmblemWeave, fefw-recomp 0.2.13 and ObeliskChamber 0.3.2 historically |
-| Player notices | `include/nxp/nxp.h` (`NxpNoticeApi`), adapter notice forwarding, `examples/notice_demo/` | NXP v1 optional interface, host-owned queue/rendering and log fallback; tested through fake-host harnesses, no live visual Trinity run |
+| Player notices | `include/nxp/nxp.h` (`NxpNoticeApi`), adapter notice forwarding, `examples/notice_demo/` | NXP v1 optional interface, host-owned queue/rendering and log fallback; fake-host harnesses plus native Linux EmblemWeave API 7 title-screen visual run and API 6 host-surface fallback (COMPATIBILITY.md section 2f) |
 | Registry examples | `examples/registry_provider/`, `examples/registry_consumer/` | Separate native modules; cross-module test |
 | Registry tests | `tests/registry_test.cpp`, `tests/registry_module_test.cpp` | State machine and separate-module harness |
 | Reference plugin | `plugins/trinity_core/` | Implemented; build and reload after migration |

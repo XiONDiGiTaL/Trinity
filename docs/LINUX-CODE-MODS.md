@@ -153,8 +153,9 @@ synthetic ELF64 with section/symbol/compiler checks, host artifact selection for
 plugin manifests including qualified `linux-x64` entries and Linux arm64 refusal), `win32_compat_shim`,
 `port_loader_harness` (all eight ports plus the Level-Up Reroll `.sites` file), `notice_demo_host_test` /
 `notice_demo_fallback_host_test`, `nxmod_adapter_api3`–`api7`, and four upstream logic tests. The full suite passed
-27/27 on Linux x64 on 2026-12-17. Notice rendering on Linux is covered by EmblemWeave's headless overlay frame test;
-live gameplay and Windows builds remain unverified here. Python
+27/27 on Linux x64 on 2026-12-17; the full 0.4.0 suite later passed 33/33. Notice rendering on Linux was visually verified on
+21 December 2026 in a native Linux EmblemWeave API 7 window copy (title screen; COMPATIBILITY.md section 2f);
+gameplay and Windows live builds remain unverified here. Python
 tests cover the manifest validator. EmblemWeave tests cover the Linux loader's `.so` preference and the `nxp.input`
 snapshot readers; setting `NXRT_TEST_REAL_PORT` additionally stages the real One Tend port through the runtime's
 `mods_dll` loader path. Linux release packaging builds `trinity-compat` statically so it runs without a matching

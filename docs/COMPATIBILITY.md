@@ -212,8 +212,8 @@ rendering.
 
 | Host and source revision | NxModApi version / `sizeof(NxModApi)` | NxModApi `notice` callback | Native `nxp.notice` | Source implementation evidence (S) | Adapter build (C) | Runtime load / notice submission | Visual rendering (V) | Trinity adaptation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| EmblemWeave `v0.1.48-beta.1` and current source (`8ecd443f`) | 7 / 216 (notice at 208) | Yes | Yes | `mods_dll.cpp` wires `api.notice` to the host notice service; `mod_interfaces.cpp` registers `nxp.notice`; `mod_notice.cpp` owns the bounded queue; `gfx/overlay.cpp` draws the card; host queue tests exist in `tests/test_mod_notice.cpp` | Yes, adapter compiles against this API 7 header; the 0.4.0 suite passed on Linux x64 and Windows x64 (release workflow, 21 December 2026). | Historical 0.3.0 loaded on an API 6 EmblemWeave runtime (section 2d). No live 0.4.0 notice submission was observed in a game runtime. Trinity fake-host tests pass. | N: no live game-window check of a Trinity notice. EmblemWeave's own headless overlay test is source evidence, not a Trinity live run. | Case A: forwards each `nxp.notice` call to the per-mod v7 callback with the original `api` pointer. On an API 6 runtime it falls to Case C. |
-| EmblemWeave 0.1.47 (latest stable release tag) and the 0.1.43 installed runtimes | 6 / 208 | No | No | Stable API 6 header has no `notice` member or notice interface. | Same compiled adapter remains API 3–6 compatible by size checks. | Previous Trinity 0.3.0 payload loaded and initialized on API 6 (section 2d). Notice submission is not applicable. | N | Case C: `NXP_CAP_NOTICE` is clear and `get_interface("nxp.notice", 1)` returns NULL; log fallback. |
+| EmblemWeave `v0.1.48-beta.1` and current source (`8ecd443f`) | 7 / 216 (notice at 208) | Yes | Yes | `mods_dll.cpp` wires `api.notice` to the host notice service; `mod_interfaces.cpp` registers `nxp.notice`; `mod_notice.cpp` owns the bounded queue; `gfx/overlay.cpp` draws the card; host queue tests exist in `tests/test_mod_notice.cpp` | Yes, adapter compiles against this API 7 header; the 0.4.0 suite passed on Linux x64 and Windows x64 (release workflow, 21 December 2026). | On 21 December 2026 a copy of the native Linux developer runtime loaded 0.4.0 `libTrinity.so` and the notice demo in a 1280x720 window; it logged `Trinity Core 0.4.0 on emblemweave (nxmod-api-7)`, `nxp.notice available: host-rendered player notices enabled` and `first frame presented: 1280x720 ... frame 1`, then ended through the deadline teardown (exit 124). Section 2f. | V: title-screen frame captures from that window show the demo's ERROR, WARNING (demo warning and background-worker warning), INFO and SUCCESS cards. Title screen only; no gameplay or exclusive-fullscreen check. Section 2f. | Case A: forwards each `nxp.notice` call to the per-mod v7 callback with the original `api` pointer. The live API 7 copy confirms Case A; on an API 6 host it falls to Case C. |
+| EmblemWeave 0.1.47 (latest stable release tag) and the 0.1.43 installed runtimes | 6 / 208 | No | No | Stable API 6 header has no `notice` member or notice interface. | Same compiled adapter remains API 3–6 compatible by size checks. | Previous Trinity 0.3.0 payload loaded and initialized on API 6 (section 2d). On 21 December 2026 the native Linux 0.1.47 copy booted the 1280x720 window but installed 0 mods: its loader scans `exefs/*.dll` only and predates ELF `.so` loading. An API 6 host-surface copy loaded 0.4.0 and confirmed Case C (section 2f). | N: expected no notice card; the API 6 host-surface copy's title-screen captures show none. Section 2f. | Case C: `NXP_CAP_NOTICE` is clear (live copy capabilities `0x000057ff`) and `get_interface("nxp.notice", 1)` returns NULL; live copy logged `nxp.notice unavailable` and the demo's log fallback. |
 | fefw-recomp `v0.7.0-beta.1` and master (`d1c7ce4`); packaged 0.2.13 | 6 / 208 (0.2.13 is API 3) | No | No | Header has no `notice` member; only the `nxp.nxmod` resolver is registered in the v6 lookup. There is no native `nxp.notice` table. | Adapter compiled against EmblemWeave API 7, not against this host's API 6 source; no host build here. | Historical 0.2.0 payload loaded headless on 0.2.13 (API 3); no 0.4.0 runtime run. | N; host cannot render notices through this interface. | Case C: capability clear, interface NULL, log fallback. Host needs a native API 7 `notice` callback or validated native `nxp.notice` table and an overlay renderer. |
 | ObeliskChamber `v0.5.0` and master (`aeae6f7`); packaged 0.3.2 | 6 / 208 (0.3.2 is API 5) | No | No | Header has no `notice` member; `register_interfaces()` registers `obeliskchamber.list` only, and `nxp.nxmod` resolves through the v6 lookup. There is no native `nxp.notice` table. | Adapter compiled against EmblemWeave API 7, not against this host's API 6 source; no host build here. | Historical 0.2.0 payload loaded headless on 0.3.2 (API 5), panel registered; no 0.4.0 runtime run. | N; host cannot render notices through this interface. | Case C: capability clear, interface NULL, log fallback. Host needs a native API 7 `notice` callback or validated native `nxp.notice` table and an overlay renderer. |
 
@@ -239,6 +239,48 @@ Each needs a native host implementation (API 7 `notice` or a compatible native
 own overlay rendering. No claim of on-screen notices on either host is made until
 such a runtime is built and actually exercised.
 
+### 2f. Live API 6 and API 7 game-window check (21 December 2026)
+
+Copies of the native Linux EmblemWeave developer runtime were run in temporary
+folders, separately from the live config and save, with a copied save profile,
+the `/mnt/WD/FEFW` update 131072 data, the packaged 0.4.0 Linux `libTrinity.so`
+(SHA-256 `72da449f...4725`) and `libNxpNoticeDemo.so` (`ee198aae...6910`), and a
+1280x720 window. The window and title screen rendered ("FIRE EMBLEM FORTUNE'S
+WEAVE", Ver. 131072).
+
+- **API 7 copy:** the runtime published `nxp.host v1, nxp.input v1, nxp.capture v1,
+  nxp.render v1, nxp.notice v1, nxp.graphics v1`; Trinity logged `Trinity Core
+  0.4.0 on emblemweave (nxmod-api-7), host prefix emblemweave., capabilities
+  0x000077ff` and `nxp.notice available: host-rendered player notices enabled`.
+  The first presented frame was 1280x720 (`frame 1`). Presented-frame captures
+  show the notice demo's ERROR, WARNING, background-worker WARNING, INFO and
+  SUCCESS cards over the title screen. The runtime reached `max_seconds`, logged
+  `end-of-run teardown returned`, and exited with its deadline code 124.
+- **API 6 host surface:** because the published native Linux 0.1.47 API 6 runtime
+  cannot load ELF `.so` code mods, a second copy of the developer runtime was
+  run with an API 6 host-surface shim: each mod's `NxModApi` table had version 6
+  and declared size 208 (ending before `notice`, with no notice callback), and
+  `get_interface("nxp.notice", 1)` returned NULL while all other fields and
+  interfaces passed through. Both mods loaded; Trinity logged `Trinity Core 0.4.0
+  on emblemweave (nxmod-api-6), host prefix emblemweave., capabilities
+  0x000057ff` and `nxp.notice unavailable: notices fall back to the log`. The
+  demo logged `host has no nxp.notice; using the log fallback`,
+  informational/warning/error/success and buffer-reuse lines at their log
+  severities, and the worker's background task warning; it rendered no notice
+  card in the title-screen captures. The first presented frame was 1280x720;
+  teardown returned and exit code was 124.
+- **Actual API 6 0.1.47 Linux runtime copy:** the window also booted to the title
+  screen at 1280x720, but `mods: mods folder ...: 0 installed` and
+  `fefw.mods.json` listed no mods, because the 14 December 2026 runtime's
+  code-mod loader scans `exefs/*.dll` only and predates the 17 December ELF `.so`
+  loader. That binary therefore gives no Trinity load result on native Linux;
+  Windows DLL loading on the API 6 lineage is covered by the historical ledger
+  result.
+
+Not tested here: F1 panel drawing and settings, the Test notice button, gameplay
+past the title screen, exclusive fullscreen, Steam Deck/Proton, or live notice
+rendering in ObeliskChamber/fefw-recomp. These captures are not a gameplay claim.
+
 ## 3. What the compatibility adapter exposes
 
 The adapter is linked into a plugin and implements `nxmod_init`. It builds an `NxpHostApi` from the `NxModApi` the host passes.
@@ -251,7 +293,7 @@ The adapter is linked into a plugin and implements `nxmod_init`. It builds an `N
 | ObeliskChamber API 5 | Yes, through `add_panel` | Yes | Yes | Yes | Forwarded when Trinity is loaded | No |
 | Any other API 6/7 host | Host-defined | Host-defined | Host-defined | Host-defined | Native `get_interface` first, then Trinity discovery | API 7 `notice` forwarded; API 6 only with a native `nxp.notice` |
 
-The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5, v6 or v7 host gets a panel if the table has `add_panel` and `panel_visible`. A v7 host with a non-null `notice` callback gets the adapter's `nxp.notice` table, which forwards to that callback with the original per-mod `api` pointer; a host with a validated native `nxp.notice` table is forwarded to it; a host with neither gets no `NXP_CAP_NOTICE` bit and `get_interface("nxp.notice", 1)` returns `NULL`, so the plugin logs a fallback. Invalid native tables (short size, version below 1 or null callback) are rejected. EmblemWeave's API 7 source serves both mechanisms and its overlay draws the notice on the presenting thread; its published/installed API 6 runtime lineage does not, and ObeliskChamber/fefw-recomp do not.
+The adapter never invents an interface. A v3 host gets a headless plugin that can still use settings, files and frame work. A v4, v5, v6 or v7 host gets a panel if the table has `add_panel` and `panel_visible`. A v7 host with a non-null `notice` callback gets the adapter's `nxp.notice` table, which forwards to that callback with the original per-mod `api` pointer; a host with a validated native `nxp.notice` table is forwarded to it; a host with neither gets no `NXP_CAP_NOTICE` bit and `get_interface("nxp.notice", 1)` returns `NULL`, so the plugin logs a fallback. Invalid native tables (short size, version below 1 or null callback) are rejected. EmblemWeave's API 7 source serves both mechanisms and its overlay draws the notice on the presenting thread; its published/installed API 6 runtime lineage does not, and ObeliskChamber/fefw-recomp do not. The live copy check in section 2f confirms both behaviors on the native Linux developer runtime.
 
 The adapter deliberately keeps the canvas at version 1. Headings, selectable rows and progress bars remain plugin-side compositions of v1 widgets; no canvas v2 or extra capability bit is exposed for them. This preserves strict v1 plugins that check `version == 1`, and reserves a future canvas version for host primitives that v1 cannot express.
 
@@ -353,7 +395,10 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
 | NXP adapter forwards NxModApi 7 `notice` and withholds `nxp.notice` when absent | C, R | `nxmod_adapter_api7` passed; `notice_demo_host_test` and `notice_demo_fallback_host_test` passed |
 | Adapter validates native `nxp.notice` size/version/callback and handles API 7 truncation, declined init, concurrency, buffer reuse and `nxmod_shutdown` | C, R | `nxmod_adapter_api3`–`api7` passed with truncated API-sized tables; core notice modes and demo shutdown tests passed |
-| Source audit: EmblemWeave API 7 notice callback/native interface/queue; neither ObeliskChamber nor fefw-recomp exposes notices | S | Section 2e; headers and runtime source at the named revisions; EmblemWeave's own queue and overlay tests are source evidence only |
+| Source audit: EmblemWeave API 7 notice callback/native interface/queue; neither ObeliskChamber nor fefw-recomp exposes notices | S | Section 2e; headers and runtime source at the named revisions; EmblemWeave live window check is section 2f |
+| Trinity Core 0.4.0 and NoticeDemo render API 7 notices in a live native Linux EmblemWeave window | L, R, V | 21 December 2026, 1280x720 copy of developer runtime; log `nxmod-api-7` and `nxp.notice available`; title-screen captures show ERROR, WARNING, background-worker WARNING, INFO and SUCCESS cards; deadline teardown exit 124 (section 2f) |
+| Trinity Core 0.4.0 adapts to an API 6 host surface in a live native Linux EmblemWeave copy | L, R | 21 December 2026; NxModApi version 6 / size 208 / no notice callback and `nxp.notice` lookup NULL; log `nxmod-api-6`, capabilities `0x000057ff`, `nxp.notice unavailable`, demo log fallback; title captures show no notice card; exit 124 (section 2f) |
+| Native Linux EmblemWeave 0.1.47 API 6 runtime boots a window but loads no ELF `.so` mods | L | 21 December 2026, 1280x720 window, 0 installed mods; loader scans `exefs/*.dll` only (section 2f) |
 | Full 0.4.0 suite passes on Linux x64 and Windows x64 | C, R | 33/33 CTest on Linux x64 (Release, plus AddressSanitizer/UBSan with leak detection off; notice/demo tests also pass under ThreadSanitizer); 26/26 CTest on Windows x64 in release workflow run 50735500071, 21 December 2026 |
 | 0.4.0 release packaging includes the notice demo, manifests, metadata and checksums | C | Release workflow package job passed on 21 December 2026 and stopped before publishing; archives, `SHA256SUMS` and `release.json` contain both `Trinity` runtimes and both `NxpNoticeDemo` binaries |
 | `nxp.graphics` v1 ABI and service behaviour | C, R | `nxp_abi` passed; CTest 28/28; runtime `nxmod_nxp` 14/14 passed on Linux |
@@ -426,22 +471,25 @@ The API 5 table places `open_list` where the other ports place `add_panel`, and 
 
 One Windows x64 plugin built against this header and the compatibility adapter loaded in the EmblemWeave development runtime, the prepared fefw-recomp 0.2.13 runtime and the prepared ObeliskChamber 0.3.2 runtime, alongside the same two published mods. That proves loading and initialization on three host implementations, not gameplay, and not a panel drawn in every host.
 
-### Linux is not a Linux game result
+### Linux live window result (21 December 2026)
 
-The ELF shared object is native and the Trinity host harness exercises the full
-NXP lifecycle, including host-rendered notice forwarding, concurrency, buffer
-reuse, capability fallback and shutdown. EmblemWeave's native Linux API 7 source
-loads ELF `.so` code mods and publishes `nxp.host`/`nxp.notice`; its own loader
-and headless overlay tests are source evidence, not a Trinity live game run.
-There is still no decoded game data or engine build available for a live game
-session here, so this is not gameplay verification and no live window or
-exclusive-fullscreen notice was observed. Steam Deck and Proton were not tested.
+The native Linux EmblemWeave developer runtime now provides a live window result
+alongside the ELF/harness checks (section 2f): an API 7 copy rendered the notice
+demo's error, warning, background-warning, info and success cards on the game's
+1280x720 title screen, and an API 6 host-surface copy of the same runtime logged
+the `nxmod-api-6` identity and log fallback with no on-screen card. The published
+0.1.47 API 6 Linux runtime boots a window but its pre-17-December loader only
+recognises `exefs/*.dll`, so it could not load `libTrinity.so`; the API 6 result
+above uses the host-surface copy, not that binary. This is a title-screen window
+check, not gameplay, panel drawing, or an exclusive-fullscreen check. Steam
+Deck, Proton and native ObeliskChamber/fefw-recomp notice rendering were not
+tested.
 
 ## 7. Next verification steps
 
-1. Capture the Trinity panel in a windowed EmblemWeave run and exercise its settings and the Test notice button; registration and a headless notice card are not a live visual check.
+1. Capture the Trinity panel in a windowed EmblemWeave run and exercise its settings and the Test notice button; section 2f verifies live notice cards, but the panel and its controls are still unverified.
 2. Draw and interact with the Trinity panel in a windowed ObeliskChamber run.
-3. Run one native Linux host or game runtime against `libTrinity.so`; the harness is not a game.
+3. Run a native Linux fefw-recomp or ObeliskChamber game runtime against `libTrinity.so`; the harness and EmblemWeave window copies are not gameplay.
 4. Add a native EmblemWeave adapter that calls `nxp_get_plugin` directly.
 5. Exercise a Quicksave and a Turn Control action in gameplay after backing up saves; do not infer it from initialization.
 6. Re-test the panel path and native notices in a fefw-recomp runtime newer than the packaged 0.2.13, and in ObeliskChamber newer than 0.3.2. Both upstream headers are API 6 and expose neither a `notice` callback nor a native `nxp.notice` table; each host must add a native implementation before on-screen notices can be verified.
