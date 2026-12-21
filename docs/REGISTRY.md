@@ -357,8 +357,8 @@ The EmblemWeave loader source inspected for this implementation:
    in load order.
 
 The fefw-recomp and ObeliskChamber packages use the same `nxmod_early` /
-`nxmod_init` entry points; their exact loaders were not available as source in
-this workspace. Do not assume provider-before-consumer ordering on any host.
+`nxmod_init` entry points; their exact loaders were not available as source
+during this review. Do not assume provider-before-consumer ordering on any host.
 
 Consequences:
 

@@ -74,7 +74,7 @@ g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cp
 strip trinity-compat
 ```
 
-The native Linux EmblemWeave runtime loads ELF `.so` code mods; game-data gameplay with third-party Linux mods is still unverified on this machine.
+The native Linux EmblemWeave runtime loads ELF `.so` code mods; game-data gameplay with third-party Linux mods is still unverified.
 
 ## Tests
 

@@ -10,7 +10,7 @@ Every claim uses one of these labels:
 | --- | --- |
 | S | Read from source code, public headers or repository files |
 | P | Read from a packaged binary by file inspection or string search |
-| C | Compiled successfully in this workspace |
+| C | Compiled successfully from source |
 | L | Loaded by a host and reported as loaded |
 | R | Observed at runtime through logs, settings or UI |
 | V | Visually inspected in a host window |
@@ -407,9 +407,9 @@ Proton were not tested.
    `nxp_input_host_test` and `nxp_no_optional_host_test`); the EmblemWeave development runtime answers both names
    through `nxmod::interfaces()`, but no run has held input or captured a frame in
    gameplay, so no gameplay claim is made for them.
-8. Rebuild `Trinity.dll` on Windows from the updated Trinity source (this machine
-   has no Windows SDK/compiler) so the bundled Windows payload also carries API 7
-   notice forwarding; the checked-in DLL is the legacy 0.3.0 build.
+8. Rebuild `Trinity.dll` on Windows from the updated Trinity source so the
+   bundled Windows payload also carries API 7 notice forwarding; the
+   checked-in DLL is the legacy 0.3.0 build.
 
 ## 8. Reporting rule
 

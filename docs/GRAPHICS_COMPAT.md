@@ -150,7 +150,7 @@ implementation or claim that MAKO runs on every GPU.
 
 No native Linux frame generation is claimed by this change. The runtime's
 existing FSR 3 and DLSS-G paths depend on backend libraries and hardware and are
-not verified on this machine's native Linux path; the headless renderer tests
+not verified on the native Linux path; the headless renderer tests
 cannot produce interpolated frames. `nxp.graphics` reports the configured
 frame-generation mode and active flag as state, not as proof that frames are
 being generated. Motion-vector access is not exported through NXP, and depth is

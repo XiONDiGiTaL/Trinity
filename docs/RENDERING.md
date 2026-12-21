@@ -169,12 +169,12 @@ What this establishes:
 - Depth survives to frame end as a normal image, left in `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, with the pass that used it
   already closed. A hook can sample it, but it must not assume `SHADER_READ_ONLY_OPTIMAL`.
 - The depth format is the backend's choice, not a fixed property of the NVN format: `NVN_FORMAT_DEPTH24_STENCIL8` maps to
-  the pair `VK_FORMAT_D24_UNORM_S8_UINT` / `VK_FORMAT_D32_SFLOAT_S8_UINT` (`nvn_format.cpp`) and this machine got the
-  32-bit float fallback. An ABI that names a depth format has to report what the host has, not what the mod asked for.
+  the pair `VK_FORMAT_D24_UNORM_S8_UINT` / `VK_FORMAT_D32_SFLOAT_S8_UINT` (`nvn_format.cpp`) and the validation GPU
+took the 32-bit float fallback. An ABI that names a depth format has to report what the host has, not what the mod asked for.
 - Sample count was 1. MSAA depth (4x/8x) is not measured yet; the probe reports the NVN sample count when a scene uses one.
 
-Limits: both rows are synthetic harness frames, not gameplay. No decoded game dump exists in this workspace, so the real
-game's depth formats, MSAA use and resize behaviour still need one window run per host.
+Limits: both rows are synthetic harness frames, not gameplay. No decoded game dump was available for this validation, so
+the real game's depth formats, MSAA use and resize behaviour still need one window run per host.
 
 ## 5. Ordering, enable/disable and cleanup
 

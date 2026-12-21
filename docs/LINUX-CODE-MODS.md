@@ -124,7 +124,7 @@ Turn Control without a game). No probe/phone-home, daemon or external service is
 ## 7. Real mod results
 
 Environment: Arch Linux x64, GCC 16.2.1, Clang available, CMake/Ninja. No game executable or decoded game data was
-present on this machine.
+available for these tests.
 
 | Mod | DLL inspection | Linux build | Loaded (harness) | Initialized (harness) | Logic tests | Gameplay |
 | --- | --- | --- | --- | --- | --- | --- |

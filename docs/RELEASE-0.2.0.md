@@ -58,8 +58,8 @@ same two mods on API 5. Trinity registered its panel, Turn Control registered
 its list screen, and the run reached the first frame; no panel or gameplay
 action was performed.
 
-The Linux result is a native host-harness result. There is no Linux game
-launcher or Linux game runtime in this workspace. The panel registered in the
+The Linux result is a native host-harness result. No Linux game launcher or
+Linux game runtime was available for this validation. The panel registered in the
 Windows headless EmblemWeave runtime, but the in-game panel was not visually
 captured. The fefw-recomp run was headless on API 3, which has no panel slot.
 
