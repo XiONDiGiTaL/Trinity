@@ -9,8 +9,9 @@ classify a package the same way:
     python tools/mod_compat.py PATH     # what a package holds, as JSON
 
 The rules cover a mod's parts (RomFS, code, patch), the patch formats the
-build applies, the build a patch names, and the DLL entry points the runtime
-loads. A DLL without one of those exports is not a code mod.
+build applies, the build a patch names, and the native-library entry points
+the runtime loads (`.dll` and `.so`). A library without one of those exports
+is not a code mod.
 
 Run from the repository root. The values here must stay in step with the Rust
 module; `EmblemWeave/tools/check_mod_compat.py` compares them.
@@ -122,15 +123,15 @@ def build_from_pchtxt(data):
 
 
 def dll_has_entry(data):
-    """Whether a DLL carries a mod entry point name (ASCII in its export table)."""
+    """Whether a library carries a mod entry point name (ASCII export/dynamic strings)."""
     return any(name in data for name in DLL_ENTRY_POINTS)
 
 
 def classify(paths, dll_ok):
-    """Classify a package from its relative paths (lower case, `romfs/…`).
+    """Classify a package from its relative paths (`romfs/…`, `exefs/…`, `lib/…`).
 
-    `dll_ok` takes the path of an `exefs/*.dll` and says whether it exports a
-    mod entry point.
+    `dll_ok` takes the path of an `exefs/*.dll`, `exefs/*.so` or `lib/*.so` and
+    says whether it exports a mod entry point.
     """
     report = Report()
     romfs = code = patches = 0
@@ -141,22 +142,26 @@ def classify(paths, dll_ok):
         if p.startswith("romfs/"):
             romfs += 1
             continue
-        if not p.startswith("exefs/"):
+        if p.startswith("exefs/"):
+            rel, in_lib = p[len("exefs/"):], False
+        elif p.startswith("lib/"):
+            rel, in_lib = p[len("lib/"):], True
+        else:
             if not is_metadata(p):
                 report.notes.append(f"kept as the mod's own file: {path}")
             continue
-        rel = p[len("exefs/"):]
         ext = extension(rel)
-        if ext == "dll":
+        is_library = (ext == "dll" and not in_lib) or ext == "so"
+        if is_library:
             if dll_ok(path):
                 code += 1
                 dlls.append(rel.rsplit("/", 1)[-1])
             else:
                 report.unsupported.append(
-                    f"{path}: the DLL exports no mod entry point "
+                    f"{path}: the library exports no mod entry point "
                     "(nxp_get_plugin, nxmod_init or nxmod_early)"
                 )
-        elif ext == "sites":
+        elif ext == "sites" and not in_lib:
             code += 1
             sites += 1
         elif ext in PATCH_EXTENSIONS:

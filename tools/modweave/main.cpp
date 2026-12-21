@@ -140,6 +140,7 @@ int main(int argc, char** argv) {
             text_seen = true;
         } else if (arg == "--allow-binary") {
             options.allow_binary_regions = true;
+            text_seen = true;
         } else if (arg == "--last-mod-wins") {
             options.resolution.last_mod_wins = true;
         } else if (arg == "--prefer") {

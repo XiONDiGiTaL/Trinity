@@ -291,6 +291,16 @@ if(TRINITY_BUILD_TESTS)
     add_executable(modweave_test tests/modweave_test.cpp)
     target_link_libraries(modweave_test PRIVATE trinity_modweave)
     add_test(NAME modweave COMMAND modweave_test)
+    # The launcher invokes the byte-region fallback with --allow-binary and no
+    # fixed-record fields; keep that exact CLI path covered.
+    add_test(NAME modweave_byte_cli
+        COMMAND trinity-modweave compose
+            --base "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/modweave/base.bin"
+            --asset test.bin
+            --mod "A=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/modweave/a.bin"
+            --mod "B=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/modweave/b.bin"
+            --adapter byte --allow-binary
+            --out "${CMAKE_CURRENT_BINARY_DIR}/modweave_byte_cli.bin")
 endif()
 
 # ---- Compat: package analysis -----------------------------------------------------------------------------------------

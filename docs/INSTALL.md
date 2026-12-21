@@ -15,7 +15,7 @@ The archives include the shared plugin headers, manifest, public documentation a
 
 The Windows DLL and Linux ELF shared object are different binaries. Never rename one to produce the other.
 
-`SHA256SUMS` sits beside the archives. The install helper downloads that file first and refuses an archive whose SHA-256 does not match. After checksum verification, `tools/install_trinity.py` checks every archive path before extraction. It rejects absolute paths, `..` traversal, drive or colon paths, duplicate entries, symlinks, hardlinks and special files. It also enforces per-member and total size limits. Installation refuses symlinks in the payload and copies over the existing folder without removing `.nxp-settings.ini` or other player-added files. A failed archive check stops the install with an explicit error.
+`SHA256SUMS` sits beside the archives. The install helper downloads that file first and refuses an archive whose SHA-256 does not match. After checksum verification, `tools/install_trinity.py` checks every archive path before extraction. It rejects absolute paths, `..` traversal, drive or colon paths, duplicate entries (compared case-insensitively so Windows and Linux cannot disagree), symlinks, hardlinks and special files. It also enforces per-member and total size limits. Before changing the target, installation preflights the whole payload and refuses any symlink in it; it then copies over the existing folder without removing `.nxp-settings.ini` or other player-added files. A failed archive check stops the install with an explicit error.
 
 ## EmblemWeave
 

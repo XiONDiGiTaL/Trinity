@@ -31,6 +31,26 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(report.kind_label(), "Unknown")
         self.assertIn("no mod entry point", report.unsupported[0])
 
+    def test_so_with_entry_point_is_a_code_mod(self):
+        report = mc.classify(["exefs/trinity.so"], yes)
+        self.assertEqual(report.kind_label(), "Code mod")
+        self.assertTrue(report.installable())
+        self.assertFalse(report.needs_build())
+        self.assertEqual(report.components[0].detail, "trinity.so")
+
+    def test_so_without_entry_point_is_refused(self):
+        report = mc.classify(["exefs/random.so"], no)
+        self.assertFalse(report.installable())
+        self.assertEqual(report.kind_label(), "Unknown")
+        self.assertIn("the library exports no mod entry point", report.unsupported[0])
+
+    def test_lib_so_with_entry_point_is_a_code_mod(self):
+        report = mc.classify(["lib/libTrinity.so"], yes)
+        self.assertEqual(report.kind_label(), "Code mod")
+        self.assertTrue(report.installable())
+        self.assertFalse(report.needs_build())
+        self.assertEqual(report.components[0].detail, "libtrinity.so")
+
     def test_hook_sites_are_code_that_needs_a_build(self):
         report = mc.classify(["exefs/mpr_testtools.sites"], no)
         self.assertEqual(report.kind_label(), "Code mod")
@@ -88,6 +108,15 @@ class InventoryTests(unittest.TestCase):
             root = Path(directory)
             (root / "exefs").mkdir()
             (root / "exefs" / "Turn_Control.dll").write_bytes(b"MZ\x00nxp_get_plugin\x00")
+            report = mc.inventory(root)
+            self.assertEqual(report.kind_label(), "Code mod")
+            self.assertTrue(report.installable())
+
+    def test_a_linux_lib_so_is_found_on_a_case_sensitive_file_system(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "lib").mkdir()
+            (root / "lib" / "LibTrinity.so").write_bytes(b"\x7fELF\x00nxmod_init\x00")
             report = mc.inventory(root)
             self.assertEqual(report.kind_label(), "Code mod")
             self.assertTrue(report.installable())

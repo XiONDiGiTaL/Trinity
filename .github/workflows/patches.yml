@@ -51,9 +51,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # EmblemWeave owns the canonical Rust classifier; check that this
+      # repository's mirror and Python copy have not drifted from it.
+      - uses: actions/checkout@v4
+        with:
+          repository: XiONDiGiTaL/EmblemWeave
+          ref: main
+          path: EmblemWeave
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python EmblemWeave/tools/check_mod_compat.py --trinity .
       # The same cases EmblemWeave runs in Rust, against the Python mirror.
       - run: python tests/test_mod_compat.py
         env:

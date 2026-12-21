@@ -3,14 +3,15 @@
 //! A package is classified from its files, never from where it came from: a
 //! GameBanana download, a ZIP from a forum, a folder a user assembled and a
 //! project built on this PC all go through this one function. It reads only
-//! relative paths (`romfs/…`, `exefs/…`, lower case) and a probe for a DLL's
-//! entry point, so the same rules run in EmblemWeave and in Trinity.
+//! relative paths (`romfs/…`, `exefs/…`, `lib/…`, lower case) and a probe for a
+//! code library's entry point, so the same rules run in EmblemWeave and in Trinity.
 //!
 //! The file is mirrored in Trinity's `integrations/launcher-plugins/mod_compat.rs`.
 //! Keep the two copies identical; `tools/check_mod_compat.py` compares them.
 
-/// Export names a code mod must carry. The runtime loads a DLL only when it
-/// exports one of these; a DLL without one is not a code mod.
+/// Export names a code mod must carry. The runtime loads a native library
+/// (`.dll` on Windows, `.so` on Linux) only when it exports one of these; a
+/// library without one is not a code mod.
 pub const DLL_ENTRY_POINTS: [&[u8]; 3] = [b"nxp_get_plugin", b"nxmod_init", b"nxmod_early"];
 
 /// Patch formats the build applies to its own copy of `main`.
@@ -21,7 +22,7 @@ pub const PATCH_EXTENSIONS: [&str; 3] = ["ips", "ips32", "pchtxt"];
 pub enum Part {
     /// Game files the engine lays over its own (`romfs/…`).
     RomFs,
-    /// Code the runtime loads (`exefs/*.dll`, `exefs/*.sites`).
+    /// Code the runtime loads (`exefs/*.dll`, `exefs/*.so`, `lib/*.so`, `exefs/*.sites`).
     Code,
     /// A patch the build applies (`exefs/*.ips`, `*.ips32`, `*.pchtxt`).
     Patch,
@@ -37,7 +38,7 @@ impl Part {
     }
 }
 
-/// One recognised part of a package.
+/// One recognized part of a package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Component {
     pub part: Part,
@@ -77,7 +78,11 @@ impl Report {
 
     /// The classification the Mods page shows.
     pub fn kind_label(&self) -> &'static str {
-        match (self.has(Part::RomFs), self.has(Part::Code), self.has(Part::Patch)) {
+        match (
+            self.has(Part::RomFs),
+            self.has(Part::Code),
+            self.has(Part::Patch),
+        ) {
             (true, false, false) => "RomFS",
             (false, true, false) => "Code mod",
             (false, false, true) => "Patch",
@@ -127,7 +132,11 @@ pub fn build_from_pchtxt(bytes: &[u8]) -> Option<String> {
     for line in text.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("@nsobid-") {
-            let id = rest.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
+            let id = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_uppercase();
             if (id.len() == 32 || id.len() == 40) && id.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Some(id);
             }
@@ -145,14 +154,18 @@ pub fn is_executable(ext: &str) -> bool {
     )
 }
 
-/// Whether a DLL exports a mod entry point. The export names are ASCII in the
-/// export table, so a byte search answers it without loading the DLL.
+/// Whether a native library exports a mod entry point. The export names are
+/// ASCII in the export table or ELF dynamic string table, so a byte search
+/// answers it without loading the library.
 pub fn dll_has_entry(bytes: &[u8]) -> bool {
-    DLL_ENTRY_POINTS.iter().any(|n| bytes.windows(n.len()).any(|w| w == *n))
+    DLL_ENTRY_POINTS
+        .iter()
+        .any(|n| bytes.windows(n.len()).any(|w| w == *n))
 }
 
 /// Classify a package from its relative paths. `dll_ok` is given the path of
-/// each `exefs/*.dll` and says whether it exports a mod entry point.
+/// each `exefs/*.dll`, `exefs/*.so` or `lib/*.so` and says whether it exports
+/// a mod entry point.
 pub fn classify(paths: &[String], dll_ok: &dyn Fn(&str) -> bool) -> Report {
     let mut report = Report::default();
     let (mut romfs, mut code, mut patches) = (0usize, 0usize, 0usize);
@@ -165,23 +178,30 @@ pub fn classify(paths: &[String], dll_ok: &dyn Fn(&str) -> bool) -> Report {
             let _ = rel;
             continue;
         }
-        let Some(rel) = p.strip_prefix("exefs/") else {
+        let (rel, in_lib) = if let Some(rel) = p.strip_prefix("exefs/") {
+            (rel, false)
+        } else if let Some(rel) = p.strip_prefix("lib/") {
+            (rel, true)
+        } else {
             if !is_metadata(&p) {
-                report.notes.push(format!("kept as the mod's own file: {path}"));
+                report
+                    .notes
+                    .push(format!("kept as the mod's own file: {path}"));
             }
             continue;
         };
         let ext = extension(rel);
-        if ext == "dll" {
+        let is_library = (ext == "dll" && !in_lib) || ext == "so";
+        if is_library {
             if dll_ok(path) {
                 code += 1;
                 dlls.push(rel.rsplit('/').next().unwrap_or(rel).to_string());
             } else {
                 report.unsupported.push(format!(
-                    "{path}: the DLL exports no mod entry point (nxp_get_plugin, nxmod_init or nxmod_early)"
+                    "{path}: the library exports no mod entry point (nxp_get_plugin, nxmod_init or nxmod_early)"
                 ));
             }
-        } else if ext == "sites" {
+        } else if ext == "sites" && !in_lib {
             code += 1;
             sites += 1;
         } else if PATCH_EXTENSIONS.contains(&ext) {
@@ -200,9 +220,13 @@ pub fn classify(paths: &[String], dll_ok: &dyn Fn(&str) -> bool) -> Report {
                 None => format!("{format} patch"),
             });
         } else if ext == "nro" {
-            report.unsupported.push(format!("{path}: an NRO plugin runs only on an emulator's plugin loader"));
+            report.unsupported.push(format!(
+                "{path}: an NRO plugin runs only on an emulator's plugin loader"
+            ));
         } else if is_executable(ext) {
-            report.unsupported.push(format!("{path}: an executable or script is never installed"));
+            report.unsupported.push(format!(
+                "{path}: an executable or script is never installed"
+            ));
         } else {
             // A code mod's own settings or data, beside its DLL: copied with it.
             report.notes.push(format!("kept with the mod: {path}"));
@@ -222,7 +246,10 @@ pub fn classify(paths: &[String], dll_ok: &dyn Fn(&str) -> bool) -> Report {
             detail.push(dlls.join(", "));
         }
         if sites > 0 {
-            detail.push(format!("{sites} hook-site file{}", if sites == 1 { "" } else { "s" }));
+            detail.push(format!(
+                "{sites} hook-site file{}",
+                if sites == 1 { "" } else { "s" }
+            ));
         }
         report.components.push(Component {
             part: Part::Code,
@@ -244,7 +271,10 @@ pub fn classify(paths: &[String], dll_ok: &dyn Fn(&str) -> bool) -> Report {
     match builds.len() {
         0 => {}
         1 => report.build = builds.pop(),
-        _ => report.notes.push(format!("the patches name several builds: {}", builds.join(", "))),
+        _ => report.notes.push(format!(
+            "the patches name several builds: {}",
+            builds.join(", ")
+        )),
     }
     report
 }
@@ -267,7 +297,13 @@ mod tests {
 
     #[test]
     fn a_romfs_tree_is_a_data_mod() {
-        let r = classify(&paths(&["romfs/msg/usen/chapter.msbt.zst", "romfs/layout/textures/common.arc.zst"]), &no);
+        let r = classify(
+            &paths(&[
+                "romfs/msg/usen/chapter.msbt.zst",
+                "romfs/layout/textures/common.arc.zst",
+            ]),
+            &no,
+        );
         assert_eq!(r.kind_label(), "RomFS");
         assert!(r.installable() && !r.needs_build());
         assert_eq!(r.components[0].files, 2);
@@ -291,6 +327,33 @@ mod tests {
     }
 
     #[test]
+    fn a_so_with_an_entry_point_is_a_code_mod() {
+        let r = classify(&paths(&["exefs/trinity.so"]), &yes);
+        assert_eq!(r.kind_label(), "Code mod");
+        assert!(r.installable() && !r.needs_build());
+        assert_eq!(r.components[0].detail, "trinity.so");
+    }
+
+    #[test]
+    fn a_so_without_an_entry_point_is_refused() {
+        let r = classify(&paths(&["exefs/random.so"]), &no);
+        assert!(
+            !r.installable(),
+            "an arbitrary shared object is not a code mod"
+        );
+        assert_eq!(r.kind_label(), "Unknown");
+        assert!(r.unsupported[0].contains("no mod entry point"));
+    }
+
+    #[test]
+    fn a_lib_so_with_an_entry_point_is_a_code_mod() {
+        let r = classify(&paths(&["lib/libTrinity.so"]), &yes);
+        assert_eq!(r.kind_label(), "Code mod");
+        assert!(r.installable() && !r.needs_build());
+        assert_eq!(r.components[0].detail, "libtrinity.so");
+    }
+
+    #[test]
     fn hook_sites_are_code_that_needs_a_build() {
         let r = classify(&paths(&["exefs/mpr_testtools.sites"]), &no);
         assert_eq!(r.kind_label(), "Code mod");
@@ -299,9 +362,15 @@ mod tests {
 
     #[test]
     fn patches_name_their_build_and_need_a_build() {
-        let r = classify(&paths(&["exefs/DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips"]), &no);
+        let r = classify(
+            &paths(&["exefs/DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips"]),
+            &no,
+        );
         assert_eq!(r.kind_label(), "Patch");
-        assert_eq!(r.build.as_deref(), Some("DB93B0125F4850601D61C3EDDE012F8EB2ECFE77"));
+        assert_eq!(
+            r.build.as_deref(),
+            Some("DB93B0125F4850601D61C3EDDE012F8EB2ECFE77")
+        );
         assert!(r.needs_build());
         assert!(r.components[0].detail.contains("IPS for build"));
     }
@@ -318,7 +387,13 @@ mod tests {
 
     #[test]
     fn a_combined_package_holds_both_parts() {
-        let r = classify(&paths(&["romfs/msg/usen/chapter.msbt.zst", "exefs/DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips"]), &no);
+        let r = classify(
+            &paths(&[
+                "romfs/msg/usen/chapter.msbt.zst",
+                "exefs/DB93B0125F4850601D61C3EDDE012F8EB2ECFE77.ips",
+            ]),
+            &no,
+        );
         assert_eq!(r.kind_label(), "RomFS + code");
         assert!(r.has(Part::RomFs) && r.has(Part::Patch));
         assert!(r.summary().starts_with("RomFS + code:"));
@@ -326,7 +401,15 @@ mod tests {
 
     #[test]
     fn metadata_and_extras_are_not_unsupported() {
-        let r = classify(&paths(&["romfs/msg/usen/a.msbt.zst", "README.md", "plugin.json", "src/main.cpp"]), &no);
+        let r = classify(
+            &paths(&[
+                "romfs/msg/usen/a.msbt.zst",
+                "README.md",
+                "plugin.json",
+                "src/main.cpp",
+            ]),
+            &no,
+        );
         assert!(r.installable());
         assert!(r.unsupported.is_empty());
         assert!(r.notes.iter().any(|n| n.contains("src/main.cpp")));
@@ -334,7 +417,10 @@ mod tests {
 
     #[test]
     fn an_executable_or_script_is_never_a_mod_part() {
-        let r = classify(&paths(&["exefs/setup.exe", "exefs/install.ps1", "exefs/plugin.nro"]), &yes);
+        let r = classify(
+            &paths(&["exefs/setup.exe", "exefs/install.ps1", "exefs/plugin.nro"]),
+            &yes,
+        );
         assert!(!r.installable());
         assert_eq!(r.unsupported.len(), 3);
         assert!(r.unsupported.iter().any(|u| u.contains("NRO")));
@@ -342,7 +428,10 @@ mod tests {
 
     #[test]
     fn a_code_mods_settings_are_kept_not_refused() {
-        let r = classify(&paths(&["exefs/trinity.dll", "exefs/config.json", "exefs/quick.ini"]), &yes);
+        let r = classify(
+            &paths(&["exefs/trinity.dll", "exefs/config.json", "exefs/quick.ini"]),
+            &yes,
+        );
         assert!(r.installable());
         assert!(r.unsupported.is_empty());
         assert_eq!(r.notes.len(), 2);

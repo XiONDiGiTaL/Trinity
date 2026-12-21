@@ -354,17 +354,21 @@ format, the checks and the limitations are in EmblemWeave's `docs/UNBURGER.md`.
 
 ### 4c. Code-mod classification shared with the launchers
 
-EmblemWeave classifies a mod package by its files: RomFS game files, code in
-`exefs/` (a DLL that exports `nxp_get_plugin`, `nxmod_init` or `nxmod_early`, or
-hook sites), and patches (`.ips`, `.ips32`, `.pchtxt`, with the build ID in the
-name or in a `.pchtxt` header). Trinity carries the same rules, so a package a
-launcher accepts is a package Trinity's tools recognise:
+EmblemWeave classifies a mod package by its files: RomFS game files; native
+code in `exefs/` or `lib/` (a `.dll` in `exefs/` or a `.so` in `exefs/` or
+`lib/` that exports `nxp_get_plugin`, `nxmod_init` or `nxmod_early`, plus
+`exefs/*.sites` hook-site files); and patches (`.ips`, `.ips32`, `.pchtxt`, with
+the build ID in the name or in a `.pchtxt` header). Trinity carries the same
+rules, so a package a launcher accepts is a package Trinity's tools recognise:
 
 - [`integrations/launcher-plugins/mod_compat.rs`](../integrations/launcher-plugins/mod_compat.rs)
   is a byte-identical copy of EmblemWeave's `modclass.rs`.
 - [`tools/mod_compat.py`](../tools/mod_compat.py) is the same classifier in
   Python; `python tools/mod_compat.py PATH` prints what a folder holds, as JSON,
-  and exits non-zero when nothing installable is found.
+  and exits non-zero when nothing installable is found. EmblemWeave's
+  `tools/check_mod_compat.py` checks the mirror and Python rules against the
+  canonical module; both repositories run it in CI.
+- NRO plugins and executable or script files are reported as unsupported.
 
 The shared code classifies and validates packages; it does not load them. A DLL
 that passes this check is still loaded by the host runtime's normal code-mod
@@ -373,10 +377,11 @@ runtime, API and plugin manifest rules are unchanged.
 
 Evidence level: **C** (EmblemWeave's `modclass` tests and Trinity's
 `tests/test_mod_compat.py`, which run the same cases independently: RomFS, code,
-IPS/IPS32/PCHTXT, combined, missing metadata, executable and arbitrary-DLL
-rejection). **L**, **R**, **V**: N — this section makes no runtime claim, and no
-new code-mod DLL was loaded through Trinity for it. The launcher-side
-verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
+IPS/IPS32/PCHTXT, combined, missing metadata, executable, NRO and arbitrary
+DLL/library rejection, including `exefs/` and `lib/` `.so` modules). **L**, **R**,
+**V**: N — this section makes no runtime claim, and no new code-mod DLL was
+loaded through Trinity for it. The launcher-side verification is in
+EmblemWeave's `docs/MOD_FORMATS.md`.
 
 ## 5. Verification ledger
 
@@ -401,7 +406,7 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | Trinity Core 0.4.0 and NoticeDemo render API 7 notices in a live native Linux EmblemWeave window | L, R, V | 21 December 2026, 1280x720 copy of developer runtime; log `nxmod-api-7` and `nxp.notice available`; title-screen captures show ERROR, WARNING, background-worker WARNING, INFO and SUCCESS cards; deadline teardown exit 124 (section 2f) |
 | Trinity Core 0.4.0 adapts to an API 6 host surface in a live native Linux EmblemWeave copy | L, R | 21 December 2026; NxModApi version 6 / size 208 / no notice callback and `nxp.notice` lookup NULL; log `nxmod-api-6`, capabilities `0x000057ff`, `nxp.notice unavailable`, demo log fallback; title captures show no notice card; exit 124 (section 2f) |
 | Native Linux EmblemWeave 0.1.47 API 6 runtime boots a window but loads no ELF `.so` mods | L | 21 December 2026, 1280x720 window, 0 installed mods; loader scans `exefs/*.dll` only (section 2f) |
-| Full 0.4.0 suite passes on Linux x64 and Windows x64 | C, R | 33/33 CTest on Linux x64 (Release, plus AddressSanitizer/UBSan with leak detection off; notice/demo tests also pass under ThreadSanitizer); 26/26 CTest on Windows x64 in release workflow run 50735500071, 21 December 2026 |
+| Full 0.4.0 suite passes on Linux x64 and Windows x64 | C, R | 34/34 CTest on Linux x64 (Release, including the `modweave_byte_cli` regression test, plus AddressSanitizer/UBSan with leak detection off; notice/demo tests also pass under ThreadSanitizer); 26/26 CTest on Windows x64 in release workflow run 50735500071, 21 December 2026; `modweave_byte_cli` was added after that Windows run |
 | 0.4.0 release packaging includes the notice demo, manifests, metadata and checksums | C | Release workflow package job passed on 21 December 2026 and stopped before publishing; archives, `SHA256SUMS` and `release.json` contain both `Trinity` runtimes and both `NxpNoticeDemo` binaries |
 | `nxp.graphics` v1 ABI and service behaviour | C, R | `nxp_abi` passed; CTest 28/28; runtime `nxmod_nxp` 14/14 passed on Linux |
 | Win32 shim classification checks imported API names, not only DLL names | C, R | `compat_analysis` and `win32_compat_shim` passed on Linux 2026-12-20; covered `GetTickCount64`, `GetAsyncKeyState` and static `XInputGetState` stay `shim-compatible`; `CreateFileW`, `_wfopen` and `GetKeyState` are `source-recompile` with `missing_shim_imports`; `MessageBoxA` stays blocked |
@@ -416,7 +421,7 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | EmblemWeave development build loads `nxmod_init` | L | Headless EmblemWeave runtime run, 25 November 2026 |
 | Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | Headless EmblemWeave runtime runs, 25 November 2026 |
 | Trinity Core prefix classifier accepts five and rejects one unknown name at runtime | R | Headless EmblemWeave runtime run, 25 November 2026 |
-| A package's parts (RomFS, code, patch) and a patch's build ID are classified by the same rules in EmblemWeave and Trinity | C | `modclass.rs` tests; `tests/test_mod_compat.py`; `tools/check_mod_compat.py` |
+| A package's parts (RomFS, code, patch) and a patch's build ID are classified by the same rules in EmblemWeave and Trinity | C | `modclass.rs` tests; `tests/test_mod_compat.py`; EmblemWeave's `tools/check_mod_compat.py` and both CI workflows |
 | Turn Control 0.3.0 and Quicksave 1.0.0 load and initialize alongside Trinity in EmblemWeave | L, R | Headless EmblemWeave runtime run, 25 November 2026 |
 | The same DLL loads in fefw-recomp 0.2.13 and runs headless | L, R | Headless fefw-recomp 0.2.13 runtime run, 25 November 2026 |
 | The same DLL loads in ObeliskChamber 0.3.2 and registers its panel headless | L, R | Headless ObeliskChamber 0.3.2 runtime run, 25 November 2026 |
