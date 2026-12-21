@@ -1,6 +1,6 @@
 # Launcher integration guide
 
-This guide is for the maintainers of EmblemWeave, fefw-recomp, ObeliskChamber and other hosts that want to consume Trinity. It covers the released binaries, not building Trinity from source. A launcher project does not need CMake, a compiler or a Trinity checkout to ship the plugin. The 0.4.0 payload is release-ready in source and contains the NxModApi 7 notice adapter and notice example plugin; v0.3.0 is the latest published GitHub release, and its binaries predate that notice implementation.
+This document records the existing integration boundaries for the three supported launchers: EmblemWeave, fefw-recomp and ObeliskChamber. It is not a generic host-integration tutorial and does not invite unrelated projects to embed Trinity. A launcher project does not need CMake, a compiler or a Trinity checkout to ship the plugin. The current published release is v0.3.0. The 0.4.0 source is being prepared for a later release and must not be treated as a published package.
 
 ## 1. What the launcher owns
 
