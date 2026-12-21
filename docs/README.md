@@ -15,12 +15,7 @@
 | [BUILDING.md](BUILDING.md) | Contributor build and test instructions for Windows and Linux |
 | [RELEASE-0.3.0.md](RELEASE-0.3.0.md) | Current release notes |
 | [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | Previous release notes |
-| [INVENTORY.md](INVENTORY.md) | What existed before Trinity, what moved, what did not |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Licensing and provenance |
-| [ASSESSMENT.md](ASSESSMENT.md) | Phase 0 technical assessment, retained as a historical record |
-| [PROPOSAL.md](PROPOSAL.md) | Maintainer proposal, not posted and not accepted |
-| [evidence/](evidence/) | Runtime logs, launcher captures and their limits; see [evidence/README.md](evidence/README.md) |
-| [evidence/fefw-shutdown-124.md](evidence/fefw-shutdown-124.md) | Why a bounded fefw run ends with exit status 124 |
-| [evidence/launcher-plugin-staging.md](evidence/launcher-plugin-staging.md) | What the launcher stages and what it never loads |
+| [evidence/](evidence/) | Launcher captures and what they show; see [evidence/README.md](evidence/README.md) |
 
 The status in `COMPATIBILITY.md` overrides any optimistic statement in an older document.

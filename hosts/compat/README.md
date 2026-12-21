@@ -58,5 +58,5 @@ The adapter's `nxmod_early` export is opt-in with `NXP_ENABLE_EARLY`. Define it 
 - No structured diagnostics.
 - No exception guard around plugin callbacks.
 - No unload.
-- On ObeliskChamber API 5 the packaged table's `open_list` occupies the slot the other ports use for `add_panel`. The adapter's panel registration is runtime-observed there (`docs/evidence/obelisk-runtime.log`), but the slot was not probed member by member.
+- On ObeliskChamber API 5 the packaged table's `open_list` occupies the slot the other ports use for `add_panel`. The adapter's panel registration is runtime-observed there (headless ObeliskChamber 0.3.2 run), but the slot was not probed member by member.
 - Registry discovery is optional; a missing Trinity module returns `NULL`.

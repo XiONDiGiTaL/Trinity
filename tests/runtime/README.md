@@ -49,5 +49,4 @@ NXRT_DIAG_WATCHDOG_SECONDS=3600 NXRT_LAUNCHER_DIR=<engine>\fefw-recomp \
 
 The probe withdraws the example provider, so remove the test folders after the
 session. It does not test the game's UI, a gameplay button, or a third-party
-mod's interfaces. See [docs/REGISTRY.md](../../docs/REGISTRY.md) section 13 and
-[docs/evidence/emblemweave-registry-runtime.log](../../docs/evidence/emblemweave-registry-runtime.log).
+mod's interfaces. See [docs/REGISTRY.md](../../docs/REGISTRY.md) section 13.

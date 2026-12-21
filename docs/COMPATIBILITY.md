@@ -60,10 +60,8 @@ prepared hosts.
 | [Quicksave 1.0.0](https://gamebanana.com/mods/745602) | `fec36b1da9ae0ce64c59c3e92e0ff6a970189d9d44b6a15161500016b3c0f91e` | Loaded; `[Quick] ready (mod API 4, Mods window)`; found its save folder; no save/load action | Loaded; `[Quick] ready (mod API 3)`; save folder not found in the headless profile; no save/load action | Loaded; `[Quick] ready (mod API 5)`; save folder not found in the headless profile; no save/load action |
 | Trinity Core 0.2.0 | `f873124ed90671c961decda9bcd2678269de47ec614379044e89a22e9bd81cfd` | Loaded; panel registered; 5 prefixes accepted, 1 rejected by design | Loaded headless; no UI on API 3; 5 prefixes accepted, 1 rejected | Loaded; panel registered; 5 prefixes accepted, 1 rejected |
 
-Evidence: [mod-compat-runtime.log](evidence/mod-compat-runtime.log),
-[fefw-runtime.log](evidence/fefw-runtime.log) and
-[obelisk-runtime.log](evidence/obelisk-runtime.log). The game build was
-`DB93B0125F4850601D61C3EDDE012F8EB2ECFE77` (version 131072).
+These headless runs were observed directly; raw logs are not published. The game
+build was `DB93B0125F4850601D61C3EDDE012F8EB2ECFE77` (version 131072).
 
 The EmblemWeave run was headless load/init: all three mods reached their own
 ready messages and no init declined. Quicksave found its save folder there, but
@@ -136,10 +134,10 @@ unchanged.
 
 On 30 November 2026 the official Windows x64 0.3.0 payload (zip SHA-256
 `ed4c7797...e26a0`, `Trinity.dll` SHA-256 `fb2c1ac9...2590a1`) was installed in
-the real EmblemWeave runtime at `E:\EmblemWeave\data\play\mods\TrinityCore`.
-The existing `.nxp-settings.ini` was kept. The runtime was the installed
-`E:\EmblemWeave\data\play\fefw.exe` (SHA-256 `47c00cf8...0af0c`), game update
-131072, run headless with a 20-second deadline.
+the real EmblemWeave runtime's `mods\TrinityCore` folder. The existing
+`.nxp-settings.ini` was kept. The runtime was the installed EmblemWeave
+`fefw.exe` (SHA-256 `47c00cf8...0af0c`), game update 131072, run headless with a
+20-second deadline.
 
 Two separate example modules were added as ordinary loader-visible mods:
 
@@ -190,8 +188,7 @@ verified a missing name and an incompatible version both return null, a
 conflicting registration is rejected with `-5`, `withdraw_provider` returns
 `0`, the interface is no longer discoverable, the consumer re-probes to
 `provider missing` with count `0`, and the generation advances `1 -> 2`. The
-exact log line and module hashes are in
-[`evidence/emblemweave-registry-runtime.log`](evidence/emblemweave-registry-runtime.log).
+exact log line and module hashes were recorded in the headless registry run.
 This is still a headless example-module test: no third-party mod's interfaces
 and no UI or gameplay action were exercised.
 
@@ -222,7 +219,7 @@ The adapter detects `host_id` from the module path. A renamed executable can fal
 
 The two Tauri launchers, fefw-recomp and ObeliskChamber, use a `PAGES` map. The Trinity adapter adds one page module and one navigation entry without changing the host's existing pages. The shared page reads `shared/catalog.json` and `shared/prefixes.json`.
 
-EmblemWeave's launcher is egui/Rust and hosts Trinity as a section of its Mods page rather than as its own page: `apps/emblemweave/src/pages/trinity.rs` is committed in that repository (`5e308e3a`) and embeds its own `trinity_catalog.json` and `trinity_prefixes.json`, and `apps/emblemweave/src/pages/mods.rs` calls `trinity::section`. There is no sidebar destination, and the `trinity_has_no_sidebar_destination` test keeps it that way. The release frame is captured in `docs/evidence/`. No other EmblemWeave behavior is changed by this repository.
+EmblemWeave's launcher is egui/Rust and hosts Trinity as a section of its Mods page rather than as its own page: `apps/emblemweave/src/pages/trinity.rs` is committed in that repository (`5e308e3a`) and embeds its own `trinity_catalog.json` and `trinity_prefixes.json`, and `apps/emblemweave/src/pages/mods.rs` calls `trinity::section`. There is no sidebar destination, and the `trinity_has_no_sidebar_destination` test keeps it that way. The release frame is captured in [docs/evidence/emblemweave-trinity.png](evidence/emblemweave-trinity.png). No other EmblemWeave behavior is changed by this repository.
 
 The fefw-recomp v0.2.13 tag and the current ObeliskChamber 0.3.2 source were integrated with one Trinity page and built as Tauri release executables. Both were installed in their target folders and captured from their actual windows at 1180 x 1000. This verifies the page, host styling, catalog rendering and navigation in the real launcher process. The change has not been merged into either host repository.
 
@@ -237,19 +234,17 @@ staging path, not a pre-existing file.
 
 | Check | EmblemWeave 0.1.43 | fefw-recomp 0.2.13 | ObeliskChamber 0.3.2 |
 | --- | --- | --- | --- |
-| Root DLL recognised | C, R; `E:\EmblemWeave\Trinity.dll` and `X:\EmblemWeave\Trinity.dll` | C, R; root DLL | C, R; root DLL |
+| Root DLL recognised | C, R; root DLL in both EmblemWeave installs | C, R; root DLL | C, R; root DLL |
 | `plugins/` DLL recognised | C, R; flat `plugins\Trinity.dll` | C, R; nested `plugins\TrinityCore\exefs\Trinity.dll` | C, R; flat `plugins\Trinity.dll` |
 | Staged hash after launch | `f873124e...bd81cfd` | `f873124e...bd81cfd` | `f873124e...bd81cfd` |
 | Manifest after staging | `0.2.0` | `0.2.0` | `0.2.0` |
 | Runtime loaded after staging | L, `Trinity Core 0.2.0 on emblemweave (nxmod-api-4)` | L, `Trinity Core 0.2.0 on fefw-recomp (nxmod-api-3)` | L, `Trinity Core 0.2.0 on obelisk-chamber (nxmod-api-5)` |
-| Second EmblemWeave install runtime | L, `X:\EmblemWeave` loaded the root DLL with a generated INI; empty shader cache prevented translated draws | — | — |
+| Second EmblemWeave install runtime | L, loaded the root DLL with a generated INI; empty shader cache prevented translated draws | — | — |
 | Settings preserved | Unit test; no settings file in the fresh install | Existing `.nxp-settings.ini` remained | Existing `.nxp-settings.ini` remained |
 
-Evidence: [emblemweave-dropin-runtime.log](evidence/emblemweave-dropin-runtime.log),
-[fefw-dropin-runtime.log](evidence/fefw-dropin-runtime.log) and
-[obelisk-dropin-runtime.log](evidence/obelisk-dropin-runtime.log). The staging
-source and adaptation notes are in
-[integrations/launcher-plugins](../integrations/launcher-plugins/README.md).
+The staging source and adaptation notes are in
+[integrations/launcher-plugins](../integrations/launcher-plugins/README.md);
+raw runtime logs are not published.
 The runtime runs were headless and ended at the `--max-seconds` deadline; they
 prove staging, loading and initialization, not panel drawing or gameplay.
 
@@ -307,10 +302,10 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | fefw-recomp upstream has moved to API 6 | S | `runtime/include/nxrt/mod_api.h` on master: `NXMOD_API_VERSION 6u`, with `add_panel`, `panel_visible` and `get_interface` |
 | Registry state machine covers validation, conflicts, enumeration, lifetime and concurrency | C, R | `registry_state_machine` passed on Windows and Linux |
 | Separate provider and consumer modules use the same registry through the exported path | C, L, R | `registry_cross_module` passed on Windows and Linux; provider and consumer are separate DLLs/shared objects |
-| Official Trinity 0.3.0 DLL loads and initializes in the installed EmblemWeave runtime | L, R | `docs/evidence/emblemweave-registry-runtime.log`; `Trinity Core 0.3.0 on emblemweave (nxmod-api-6)` |
-| Example provider retries a pre-Trinity miss at `nxmod_init` and publishes in EmblemWeave | R | `docs/evidence/emblemweave-registry-runtime.log` |
-| Example NXP consumer reads the provider table through the host in EmblemWeave | L, R | Same log; 3 characters, first=Alear |
-| EmblemWeave registry rejects missing, incompatible and conflicting entries, and handles provider withdrawal | C, L, R | `tests/runtime/registry_probe.cpp`; `RUNTIME REGISTRY PASS` in the same log |
+| Official Trinity 0.3.0 DLL loads and initializes in the installed EmblemWeave runtime | L, R | Headless EmblemWeave registry run; `Trinity Core 0.3.0 on emblemweave (nxmod-api-6)` |
+| Example provider retries a pre-Trinity miss at `nxmod_init` and publishes in EmblemWeave | R | Headless EmblemWeave registry run |
+| Example NXP consumer reads the provider table through the host in EmblemWeave | L, R | Same headless run; 3 characters, first=Alear |
+| EmblemWeave registry rejects missing, incompatible and conflicting entries, and handles provider withdrawal | C, L, R | `tests/runtime/registry_probe.cpp`; `RUNTIME REGISTRY PASS` in the same run |
 | Trinity 0.3.0 panel is visually inspected in EmblemWeave | N | Panel registration is logged; the run was headless |
 | Trinity 0.3.0 provider/consumer session in fefw-recomp or ObeliskChamber | N | Not tested |
 | NXP adapter forwards a native v6 registry table | C, R | `nxmod_adapter_api6` passed |
@@ -323,29 +318,29 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 | Adapter settings and file callbacks round-trip through fake host | C, R | `nxmod_adapter_test` |
 | `nxp.host` identity and capabilities match the root table | C, R | `nxmod_adapter_api3` through `api7` |
 | `nxp.nxmod` returns the exact host table and forwards a v6 lookup | C, R | `nxmod_adapter_api6`; API 3-5 return the table without a lookup |
-| EmblemWeave development build loads `nxmod_init` | L | Runtime log in `docs/evidence/` |
-| Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | `docs/evidence/trinity-core-runtime.log`, `docs/evidence/mod-compat-runtime.log` |
-| Trinity Core prefix classifier accepts five and rejects one unknown name at runtime | R | `docs/evidence/mod-compat-runtime.log` |
+| EmblemWeave development build loads `nxmod_init` | L | Headless EmblemWeave runtime run, 25 November 2026 |
+| Trinity Core 0.2.0 loads, identifies the host and registers a panel in EmblemWeave | L | Headless EmblemWeave runtime runs, 25 November 2026 |
+| Trinity Core prefix classifier accepts five and rejects one unknown name at runtime | R | Headless EmblemWeave runtime run, 25 November 2026 |
 | A package's parts (RomFS, code, patch) and a patch's build ID are classified by the same rules in EmblemWeave and Trinity | C | `modclass.rs` tests; `tests/test_mod_compat.py`; `tools/check_mod_compat.py` |
-| Turn Control 0.3.0 and Quicksave 1.0.0 load and initialize alongside Trinity in EmblemWeave | L, R | `docs/evidence/mod-compat-runtime.log` |
-| The same DLL loads in fefw-recomp 0.2.13 and runs headless | L, R | `docs/evidence/fefw-runtime.log` |
-| The same DLL loads in ObeliskChamber 0.3.2 and registers its panel headless | L, R | `docs/evidence/obelisk-runtime.log` |
-| Turn Control 0.3.0 and Quicksave 1.0.0 load and initialize alongside Trinity in fefw-recomp and ObeliskChamber | L, R | `docs/evidence/fefw-runtime.log`, `docs/evidence/obelisk-runtime.log` |
+| Turn Control 0.3.0 and Quicksave 1.0.0 load and initialize alongside Trinity in EmblemWeave | L, R | Headless EmblemWeave runtime run, 25 November 2026 |
+| The same DLL loads in fefw-recomp 0.2.13 and runs headless | L, R | Headless fefw-recomp 0.2.13 runtime run, 25 November 2026 |
+| The same DLL loads in ObeliskChamber 0.3.2 and registers its panel headless | L, R | Headless ObeliskChamber 0.3.2 runtime run, 25 November 2026 |
+| Turn Control 0.3.0 and Quicksave 1.0.0 load and initialize alongside Trinity in fefw-recomp and ObeliskChamber | L, R | Headless fefw-recomp and ObeliskChamber runtime runs, 25 November 2026 |
 | EmblemWeave first-run bundle installs, preserves settings and refuses a downgrade | C, R | 3 `trinity_bundle` tests passed |
 | Trinity Core settings file is created | R | `trinity.enabled=1`, `trinity.prefix_guard=1` in the plugin folder |
-| Demo panel renders in F1 > Advanced > Mods | V | `docs/evidence/emblemweave-mod-panel.png` |
+| Demo panel renders in F1 > Advanced > Mods | V | Observed in EmblemWeave F1 > Advanced > Mods during validation |
 | Trinity Core panel renders in F1 > Advanced > Mods | N | Panel registration is logged; a windowed capture is pending |
 | Trinity Core panel renders in ObeliskChamber | N | Panel registration is logged; the run was headless |
-| Checkbox and slider persist through the adapter | R | Settings file read back, recorded in evidence README |
+| Checkbox and slider persist through the adapter | R | Settings file read back after the host run |
 | Launcher page builds in both upstream Tauri sources | C | Vite and Tauri production builds, 25 November 2026 |
-| Trinity page renders in both launcher windows | V | Actual 0.2.13 and 0.3.2 Tauri captures in `docs/evidence/` |
+| Trinity page renders in both launcher windows | V | Actual 0.2.13 and 0.3.2 Tauri captures in [docs/evidence/](evidence/README.md) |
 | Launcher navigation opens the Trinity page | V | Actual window captures, 25 November 2026 |
 | Launcher recognises a root `Trinity.dll` and stages it | C, R | Root-dropin runs in all three installed launchers, 25 November 2026 |
 | Launcher recognises `plugins/Trinity.dll` (flat and nested) and stages it | C, R | Plugins-dropin runs in all three installed launchers, 25 November 2026 |
-| Staged drop-in loads in the game runtime | L | `emblemweave-dropin-runtime.log`, `fefw-dropin-runtime.log`, `obelisk-dropin-runtime.log` |
-| `X:\EmblemWeave` runtime loads a launcher-staged root DLL | L | `x-emblemweave-dropin-runtime.log` |
+| Staged drop-in loads in the game runtime | L | Headless runtime runs in EmblemWeave, fefw-recomp and ObeliskChamber, 25 November 2026 |
+| Second EmblemWeave install runtime loads a launcher-staged root DLL | L | Headless runtime run, 25 November 2026 |
 | Launcher change is merged into either host repository | N | Local checkouts only |
-| Native EmblemWeave page | V | `emblemweave-trinity.png`, EmblemWeave 0.1.43 |
+| Native EmblemWeave page | V | [emblemweave-trinity.png](evidence/emblemweave-trinity.png), EmblemWeave 0.1.43 |
 | Linux `.so` builds, exports the NXP and registry entry points and loads | C, L, R | ELF/readelf/nm output; CTest 9/9 on 30 November 2026; native harness and separate-module PASS |
 | Steam Deck or Proton compatibility | N | Not tested |
 | UNBURGER retranslation installs and is checked by the EmblemWeave launcher | S, C | Both `v0.1.0` archives; 522 shipped paths matched the game RomFS; IPS32 accepted for build `DB93B0125F4850601D61C3EDDE012F8EB2ECFE77` and refused for another build |
@@ -356,19 +351,19 @@ verification is in EmblemWeave's `docs/MOD_FORMATS.md`.
 
 ### EmblemWeave installed runtime
 
-The installed EmblemWeave 0.1.43 runtime at `E:\EmblemWeave\data\play\fefw.exe`
-loads code mods and was used for the drop-in run: it staged and loaded the 0.2.0
-payload, identified `emblemweave` / `nxmod-api-4`, registered the panel and ran
-the prefix classifier. On 30 November 2026 the same installed runtime loaded
-the 0.3.0 payload and reported `nxmod-api-6`; that run is section 2d. It used a
-provider and consumer example pair and did not change the older API 4 rows.
-The panel was not visually inspected and no gameplay was exercised.
+The installed EmblemWeave 0.1.43 runtime has `fefw.exe` and loads code mods, and
+was used for the drop-in run: it staged and loaded the 0.2.0 payload, identified
+`emblemweave` / `nxmod-api-4`, registered the panel and ran the prefix classifier.
+On 30 November 2026 the same installed runtime loaded the 0.3.0 payload and
+reported `nxmod-api-6`; that run is section 2d. It used a provider and consumer
+example pair and did not change the older API 4 rows. The panel was not visually
+inspected and no gameplay was exercised.
 
-The second 0.1.43 install at `X:\EmblemWeave` has its own `fefw.exe` (SHA-256
-`8a2d0af5...8a77ef6`) and also loads code mods. It had no game INI, so a valid
-INI was generated from the E configuration, reusing the E exefs/ROMFS dump and
-pointing mods/saves/work at X. The runtime loaded the root-staged 0.2.0 payload
-and reported the same API 4 host identity. Its shader cache was empty, so
+A second 0.1.43 install has its own `fefw.exe` (SHA-256 `8a2d0af5...8a77ef6`)
+and also loads code mods. It had no game INI, so a valid INI was generated from
+the first install's configuration, reusing its exefs/ROMFS dump and pointing
+mods/saves/work at the second install. The runtime loaded the root-staged 0.2.0
+payload and reported the same API 4 host identity. Its shader cache was empty, so
 translated draws were skipped; that is a rendering setup limit, not a Trinity
 load failure. A future EmblemWeave release must keep a runtime with
 `nxmod_init`; the launcher package alone is not the loader.

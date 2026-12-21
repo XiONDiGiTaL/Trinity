@@ -2,8 +2,8 @@
 """Download, verify and install an official Trinity release into a host's mods folder.
 
 Examples:
-    python tools/install_trinity.py --host-dir "X:/fefw-recomp-0.2.13" --version 0.3.0
-    python tools/install_trinity.py --host-dir "X:/ObeliskChamber-0.3.2" --version 0.3.0
+    python tools/install_trinity.py --host-dir "C:/path/to/fefw-recomp" --version 0.3.0
+    python tools/install_trinity.py --host-dir "C:/path/to/ObeliskChamber" --version 0.3.0
     python tools/install_trinity.py --mods-dir ./mods --version 0.3.0 --platform linux-x64
 
 The official SHA256SUMS is downloaded first and the selected archive is checked

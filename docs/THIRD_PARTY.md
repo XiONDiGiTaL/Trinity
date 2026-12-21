@@ -30,7 +30,7 @@ The Trinity logo is the artwork supplied by the project owner, committed as `ass
 
 ## Evidence
 
-`docs/evidence/` contains screenshots and a runtime log from a real EmblemWeave development build. They are test evidence, not code. They may show the host's UI and the demo panel. Do not reuse them as marketing material without reviewing what the host window contains.
+`docs/evidence/` contains launcher screenshots from real launcher windows. They are project documentation, not code. Do not reuse them as marketing material without reviewing what the window contains.
 
 ## FCC Desktop reference
 

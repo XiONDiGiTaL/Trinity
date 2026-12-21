@@ -96,8 +96,8 @@ The registry compatibility adapter's `nxmod_early` export is opt-in with `NXP_EN
 `tools/check_fefw_deadline.py` runs `fefw.exe` directly and treats the runtime's own exit status `124` at `--max-seconds` as the expected deadline exit. It reports an overrun only when the process is still running at the configured limit and must be killed:
 
 ```powershell
-python Trinity/tools/check_fefw_deadline.py --exe X:\fefw-recomp-0.2.13\fefw.exe `
-  --max-seconds 25 --ini X:\fefw-recomp-0.2.13\fefw.ini --headless
+python Trinity/tools/check_fefw_deadline.py --exe C:\path\to\fefw-recomp\fefw.exe `
+  --max-seconds 25 --ini C:\path\to\fefw-recomp\fefw.ini --headless
 ```
 
 The default grace window is 15 seconds past the deadline, matching the runtime's bounded teardown. A shell wrapper that checks only `$?` cannot distinguish the deadline exit from GNU `timeout`'s own `124`.

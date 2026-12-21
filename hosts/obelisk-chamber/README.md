@@ -2,7 +2,7 @@
 
 ## Current state
 
-- Packaged release inspected: `X:\ObeliskChamber-0.3.2`.
+- Packaged release inspected: ObeliskChamber 0.3.2.
 - `NXMOD_API_VERSION` 5.
 - `nxmod_init`, `nxmod_early` and `add_panel` strings are present.
 - The member after `free_mem` is `open_list` in this host and `add_panel` in EmblemWeave. The runtime distinguishes them by the first argument.
@@ -10,10 +10,9 @@
 - A prepared 0.3.2 game runtime loaded the same `Trinity.dll` headless on API 5.
   Trinity reported `0.2.0 on obelisk-chamber (nxmod-api-5)`, registered its
   panel and reached the first frame. The panel was not drawn or interacted
-  with. Evidence: [../../docs/evidence/obelisk-runtime.log](../../docs/evidence/obelisk-runtime.log).
-- The release installer staged Trinity 0.2.0 at
-  `X:\ObeliskChamber-0.3.2\mods\TrinityCore`; the runtime run above loaded that
-  payload.
+  with.
+- The release installer staged Trinity 0.2.0 in the host's `mods\TrinityCore`
+  folder; the runtime run above loaded that payload.
 - Upstream source is newer than the package. The launcher and API source were inspected, but that is not the packaged binary.
 
 ## Adapter plan
@@ -33,7 +32,7 @@ explicit and expose the list screen through its own host interface.
 ## Official release install
 
 ```powershell
-python tools/install_trinity.py --host-dir "X:\ObeliskChamber-0.3.2" --version 0.3.0
+python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.3.0
 ```
 
 The helper verifies the official archive against `SHA256SUMS` and replaces only `<host>\mods\TrinityCore`. The packaged API 5 runtime loaded the 0.2.0 payload and logged the panel registration; the slot was not probed member by member, and the panel was not drawn. The 0.3.0 registry build is native-harness tested, not yet loaded by this host. See [../../docs/COMPATIBILITY.md](../../docs/COMPATIBILITY.md).

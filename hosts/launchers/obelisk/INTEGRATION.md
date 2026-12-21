@@ -35,7 +35,7 @@ opens from the same navigation rather than a separate window.
 ## What was verified
 
 `npm run tauri build -- --no-bundle` passed. The resulting 0.3.2 executable was
-installed in `X:\ObeliskChamber-0.3.2`, launched, and its actual Tauri window
+installed in the release folder, launched, and its actual Tauri window
 opened the Trinity page. The screenshot is
 `docs/evidence/launcher-obelisk-trinity.png`. The change is not merged upstream,
 and the game runtime was not loaded.

@@ -2,23 +2,21 @@
 
 ## Current state
 
-- Packaged release inspected: `X:\fefw-recomp-0.2.13`.
+- Packaged release inspected: fefw-recomp 0.2.13.
 - `NXMOD_API_VERSION` 3 in that package.
 - `nxmod_init` and `nxmod_early` are present.
 - `add_panel` is absent, so the packaged host cannot show an NXP panel.
 - `on_frame`, file APIs, hook sites and `call_guest` follow the shared lineage.
 - Upstream `master` is newer than the package and is the basis for the launcher source inspection. It is not proof that the packaged 0.2.13 binary contains the same code.
 - A prepared game was built from the supplied update-131072 dump with
-  `fefw-launcher.exe --prepare --game E:\FEFW`.
+  `fefw-launcher.exe --prepare --game <game-dump>`.
 - On 25 November 2026 the headless runtime loaded the original Quicksave 1.0.0,
   Turn Control 0.3.0 and Trinity 0.2.0 together. All three started; Trinity
   identified `fefw-recomp` / `nxmod-api-3` and stayed headless because API 3 has
   no `add_panel`.
-- Evidence: [../../docs/evidence/fefw-runtime.log](../../docs/evidence/fefw-runtime.log).
   Quicksave reported that its save folder was not found in the headless profile;
-  no save, turn or panel action was performed. The runtime log reached
-  `max_seconds` and ended with the runtime's deliberate `124` deadline status;
-  see [../../docs/evidence/fefw-shutdown-124.md](../../docs/evidence/fefw-shutdown-124.md).
+  no save, turn or panel action was performed. The run ended with the runtime's
+  deliberate `124` deadline status at `--max-seconds`.
 
 ## Adapter plan
 
@@ -58,7 +56,7 @@ steps still require an API 4+ runtime; API 3 cannot show an NXP panel.
 Use the checked downloader from the Trinity checkout or a release copy:
 
 ```powershell
-python tools/install_trinity.py --host-dir "X:\fefw-recomp-0.2.13" --version 0.3.0
+python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.3.0
 ```
 
 The helper downloads the official archive and `SHA256SUMS`, verifies the hash before extraction, and replaces only `<host>\mods\TrinityCore`. On this host's API 3 table the plugin runs headless: settings, files and frame work, but no panel. The recorded load result is 0.2.0; the 0.3.0 registry build has only native-harness evidence so far.

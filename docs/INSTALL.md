@@ -49,7 +49,7 @@ code-mod loader.
 
 | Host | Drop-in locations | Staged to |
 | --- | --- | --- |
-| EmblemWeave | `E:\EmblemWeave\Trinity.dll`, `E:\EmblemWeave\plugins\Trinity.dll` | `data\play\mods\TrinityCore\exefs\Trinity.dll` |
+| EmblemWeave | `Trinity.dll`, `plugins\Trinity.dll` | `data\play\mods\TrinityCore\exefs\Trinity.dll` |
 | fefw-recomp | `<install>\Trinity.dll`, `<install>\plugins\Trinity.dll` | `<install>\mods\TrinityCore\exefs\Trinity.dll` |
 | ObeliskChamber | `<install>\Trinity.dll`, `<install>\plugins\Trinity.dll` | `<install>\mods\TrinityCore\exefs\Trinity.dll` |
 
@@ -62,12 +62,12 @@ This path was verified on all three hosts on 25 November 2026: root and
 `plugins/` placements (including a nested `TrinityCore/exefs` package) restored
 the 0.2.0 payload, and each game runtime logged `Trinity Core 0.2.0 on
 <host>`. The 0.3.0 registry build was loaded later by the installed EmblemWeave
-runtime at `E:\EmblemWeave` in a headless provider/consumer run; it has not yet
-been loaded by the fefw-recomp or ObeliskChamber game runtimes. See
-[COMPATIBILITY](COMPATIBILITY.md) section 2d. The second EmblemWeave install at `X:\EmblemWeave` also staged a root DLL.
-With a generated valid INI that reuses the E: game dump, its runtime loaded
-Trinity on API 4. Its shader cache was empty, so translated draws were skipped;
-that is not a visual result.
+runtime in a headless provider/consumer run; it has not yet been loaded by the
+fefw-recomp or ObeliskChamber game runtimes. See
+[COMPATIBILITY](COMPATIBILITY.md) section 2d. A second EmblemWeave install also
+staged a root DLL. With a generated valid INI that reuses the first install's
+game dump, its runtime loaded Trinity on API 4. Its shader cache was empty, so
+translated draws were skipped; that is not a visual result.
 
 ## fefw-recomp and ObeliskChamber
 
@@ -75,8 +75,8 @@ The public helper is dependency-free Python 3 and installs only
 `<host>/mods/TrinityCore`:
 
 ```powershell
-python Trinity/tools/install_trinity.py --host-dir "X:\fefw-recomp-0.2.13" --version 0.3.0
-python Trinity/tools/install_trinity.py --host-dir "X:\ObeliskChamber-0.3.2" --version 0.3.0
+python Trinity/tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.3.0
+python Trinity/tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.3.0
 ```
 
 It downloads from the official GitHub release, verifies the archive against
@@ -169,14 +169,14 @@ floating `latest` during startup.
 The Linux archive is a native x86-64 shared object, not a renamed Windows DLL.
 A native host loads it with `dlopen` and resolves `nxp_get_plugin`; the NXMod
 compatibility adapter also exports `nxmod_init` for an ABI-compatible loader.
-There is no Linux GUI game launcher in this workspace, so the verified Linux
+There is no Linux GUI game launcher in the validation environment, so the verified Linux
 level is build, ELF/export inspection and a native `dlopen` harness, not
 gameplay. Lua/Python hosts are not supported by this binary.
 
 ## Known limits
 
-- The Windows plugin was loaded by the installed EmblemWeave 0.1.43 runtime at
-  `E:\EmblemWeave` and the prepared fefw-recomp 0.2.13 runtime with `Quicksave`
+- The Windows plugin was loaded by the installed EmblemWeave 0.1.43 runtime and
+  the prepared fefw-recomp 0.2.13 runtime with `Quicksave`
   1.0.0 and `Turn Control` 0.3.0; that proves loading and initialization, not
   gameplay. The EmblemWeave payload was supplied as a drop-in beside the
   launcher and staged by the launcher, not embedded at build time.
@@ -184,12 +184,10 @@ gameplay. Lua/Python hosts are not supported by this binary.
   NXP adapter; they coexist with Trinity under the same host loader.
 - The fefw-recomp run was headless on API 3, so Trinity had no panel and no
   save, turn or facility action was exercised. Quicksave reported that it could
-  not find the save folder in that profile. See
-  [evidence/fefw-runtime.log](evidence/fefw-runtime.log).
+  not find the save folder in that profile.
 - An ObeliskChamber 0.3.2 game runtime was prepared for a headless run. The
   same binary loaded on API 5 with Quicksave and Turn Control, and Trinity
   registered its panel; the panel was not drawn and no gameplay was exercised.
-  See [evidence/obelisk-runtime.log](evidence/obelisk-runtime.log).
 - The Trinity panel registers, but a windowed capture of the panel is still
   pending.
 - No gameplay hooks, guest memory access or save behavior are added by Trinity.

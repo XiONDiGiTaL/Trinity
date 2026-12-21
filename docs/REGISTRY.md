@@ -658,8 +658,7 @@ results, the `-5` conflict rejection, withdrawal, the consumer's return to
 headless, so the panel was not drawn and no gameplay was exercised. Build the
 probe with `-DTRINITY_BUILD_RUNTIME_PROBE=ON`; see
 [`tests/runtime/README.md`](../tests/runtime/README.md). See
-[`COMPATIBILITY.md`](COMPATIBILITY.md) section 2d and
-[`evidence/emblemweave-registry-runtime.log`](evidence/emblemweave-registry-runtime.log).
+[`COMPATIBILITY.md`](COMPATIBILITY.md) section 2d.
 
 ## 14. Limits and future work
 

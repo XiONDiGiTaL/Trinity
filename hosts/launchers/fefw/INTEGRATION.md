@@ -35,7 +35,7 @@ same lines, apply the changes by hand rather than forcing the patch.
 ## What was verified
 
 `npm run tauri build -- --no-bundle` passed. The resulting 0.2.13 executable
-was installed in `X:\fefw-recomp-0.2.13`, launched, and its actual Tauri window
+was installed in the release folder, launched, and its actual Tauri window
 opened the Trinity page. The screenshot is
 `docs/evidence/launcher-fefw-trinity.png`. The change is not merged upstream,
 and the game runtime was not loaded.

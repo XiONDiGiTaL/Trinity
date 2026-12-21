@@ -11,8 +11,8 @@ waits only until `--max-seconds` plus `--grace-seconds`. It passes when the
 child exits 124 inside that window, and reports an overrun only when the child
 is still running at the limit and has to be killed.
 
-    python tools/check_fefw_deadline.py --exe X:/fefw-recomp-0.2.13/fefw.exe \
-        --max-seconds 25 --ini X:/fefw-recomp-0.2.13/fefw.ini --headless
+    python tools/check_fefw_deadline.py --exe C:/path/to/fefw-recomp/fefw.exe \
+        --max-seconds 25 --ini C:/path/to/fefw-recomp/fefw.ini --headless
 
 A clean exit 0 before the deadline also passes, with a note that the deadline
 was not exercised; any other status is a failure.

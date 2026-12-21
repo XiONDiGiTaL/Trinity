@@ -37,8 +37,8 @@ not a Windows DLL with a new extension.
 | --- | --- | --- |
 | Windows x64 plugin builds and all 5 CTest cases pass | C, R | `Trinity/build/Trinity.dll`; CTest 5/5 |
 | Linux x64 `.so` builds, exports both entry points and loads | C, L, R | `build-linux/libTrinity.so`; CTest 5/5; native harness PASS |
-| EmblemWeave runtime loads Trinity with two published mods | L, R | `docs/evidence/mod-compat-runtime.log` |
-| fefw-recomp prepared runtime loads Trinity with the same two mods | L, R | `docs/evidence/fefw-runtime.log` |
+| EmblemWeave runtime loads Trinity with two published mods | L, R | Headless EmblemWeave runtime run, 25 November 2026 |
+| fefw-recomp prepared runtime loads Trinity with the same two mods | L, R | Headless fefw-recomp runtime run, 25 November 2026 |
 | EmblemWeave bundle installs, preserves settings and guards versions | C, R | `cargo test -p emblemweave trinity_bundle`: 3 passed; release launcher run installed 0.2.0 |
 | Official installer verifies SHA-256 before extraction | C, R | local release-artifact install test |
 
@@ -56,7 +56,7 @@ turn change, panel or gameplay action was exercised.
 A later headless ObeliskChamber 0.3.2 run loaded the same 0.2.0 binary and the
 same two mods on API 5. Trinity registered its panel, Turn Control registered
 its list screen, and the run reached the first frame; no panel or gameplay
-action was performed. See [evidence/obelisk-runtime.log](evidence/obelisk-runtime.log).
+action was performed.
 
 The Linux result is a native host-harness result. There is no Linux game
 launcher or Linux game runtime in this workspace. The panel registered in the

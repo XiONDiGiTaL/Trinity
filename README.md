@@ -406,8 +406,8 @@ dist/                          built release artifacts
 | [docs/PREFIXES.md](docs/PREFIXES.md) | Shared namespace registry and third-party provider policy |
 | [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Licensing and provenance |
 | [docs/RELEASE-0.3.0.md](docs/RELEASE-0.3.0.md) | Current release notes |
-| [docs/evidence/](docs/evidence/README.md) | Runtime logs, launcher captures and their limits |
-| [docs/README.md](docs/README.md) | Index of every document, including historical records |
+| [docs/evidence/](docs/evidence/README.md) | Launcher captures and what they show |
+| [docs/README.md](docs/README.md) | Index of repository documentation |
 
 ## Contributing
 

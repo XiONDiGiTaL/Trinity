@@ -41,4 +41,4 @@ The launcher must not load plugin DLLs. It reads the catalog and manifest only.
 
 ## Evidence
 
-`docs/evidence/` contains the F1 menu, the demo panel and the runtime log. The Trinity Core headless load adds the plugin identity, panel registration and prefix check lines. A windowed capture of the Trinity panel is still useful and should be added when the UI navigation is automated.
+`docs/evidence/` contains the launcher captures. The Trinity Core headless load records the plugin identity, panel registration and prefix check lines. A windowed capture of the Trinity panel is still useful and should be added when the UI navigation is automated.

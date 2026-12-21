@@ -83,13 +83,6 @@ def stage_common(version: str, plugin_dir: Path) -> None:
         src = ROOT / "docs" / name
         if src.is_file():
             shutil.copy2(src, docs / name)
-    evidence = docs / "evidence"
-    evidence.mkdir(exist_ok=True)
-    for name in ("fefw-runtime.log", "mod-compat-runtime.log", "linux-host.txt"):
-        src = ROOT / "docs" / "evidence" / name
-        if src.is_file():
-            shutil.copy2(src, evidence / name)
-
     # Plugin authors need the C headers; they do not need a compiler or SDK to
     # consume the prebuilt runtime. Package both headers on both platforms so a
     # Windows or Linux plugin can compile against the same installed contract.
