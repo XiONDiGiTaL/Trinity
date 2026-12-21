@@ -20,9 +20,10 @@ static void tell(const NxpHostApi* host, const NxpNoticeApi* notice, int level, 
 tell(host, notice, NXP_LOG_INFO, "Feature enabled.");
 ```
 
-An NxModApi 7 mod may call `api->notice(api, NXP_LOG_INFO, "...")` after
-checking `api->version >= 7` and
-`api->size >= offsetof(NxModApi, notice) + sizeof(api->notice)`.
+Only an NxModApi 7 host exposes the appended `notice` callback. A mod must check both
+`api->version >= 7` and `api->size >= offsetof(NxModApi, notice) + sizeof(api->notice)`.
+This is an optional EmblemWeave capability; fefw-recomp and ObeliskChamber remain
+compatible on API 6 and use the log fallback.
 
 ## 2. Report an error to the player
 
@@ -112,15 +113,18 @@ missing capability is normal, not a fatal error.
 - Never reorder or remove existing `NxModApi` members. New members are appended
   and guarded by both `api->version` and `api->size` (or by a named interface
   through `get_interface`).
-- A mod compiled against NxModApi 3, 4, 5 or 6 continues to load without
-  recompilation on newer hosts. A newer mod on an older host must fall back:
+- The Trinity adapter supports runtime NxModApi 3, 4, 5, 6 and 7 tables. Its
+  build uses the current EmblemWeave API 7 headers, but this does not require the
+  other two launchers to upgrade. A mod compiled against NxModApi 3, 4, 5 or 6
+  continues to load without recompilation on newer hosts. A newer mod on an older host must fall back:
   check the capability, use `log` when `notice` is absent, and decline cleanly
   if a required hook or memory layout is missing.
 - A mod must not infer an optional feature only from a version number; check the
   table size and the function pointer it needs.
 
-## 7. Build Windows and Linux binaries
+## 7. Maintainer builds for Windows and Linux
 
+These commands are for contributors maintaining the shared Trinity repository, not third-party projects to embed it.
 Trinity's CMake project builds the core, examples and tests. The commands below
 assume the EmblemWeave checkout is beside Trinity (or pass
 `-DNXP_NXMOD_ROOT=<checkout>/engine/fefw-recomp`).
@@ -166,10 +170,11 @@ DLL on Linux. For an NxModApi-only mod, see `engine/fefw-recomp/runtime/docs/MOD
 and `docs/BUILDING.md`, and use the runtime's loader tests to validate load and
 init.
 
-## 8. Compatibility and host support notes
+## 8. Compatibility and the three supported hosts
 
-Existing NxModApi members are append-only and preserved: a mod built for
-version 3, 4, 5 or 6 loads on version 7 without recompilation. NxModApi 7 adds the
+Existing NxModApi members are append-only and preserved. Trinity supports runtime tables 3, 4, 5, 6 and 7. Its adapter
+is compiled against EmblemWeave's current API 7 headers but validates the runtime version and size, so fefw-recomp and
+ObeliskChamber do not need to adopt API 7. NxModApi 7 adds the
 `notice` callback after `get_interface`; NXP exposes the same host-owned service
 as `nxp.notice` version 1 and `NXP_CAP_NOTICE`. The compatibility adapter
 size-checks every appended NxModApi member and validates a native `nxp.notice`
