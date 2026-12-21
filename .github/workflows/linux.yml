@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: XiONDiGiTaL/EmblemWeave
+          ref: v0.1.48-beta.1
           path: EmblemWeave
       - name: Install the toolchain
         run: sudo apt-get update -qq && sudo apt-get install -y cmake ninja-build g++ python3
@@ -43,9 +44,10 @@ jobs:
           else
             echo "no packaged Windows DLL in the checkout; synthetic PE fixtures ran in compat_test"
           fi
-      - name: Validate the plugin manifest and Python tools
+      - name: Validate the plugin manifests and Python tools
         run: |
           python3 tools/validate_plugin.py plugins/trinity_core/plugin.json --allow-missing-entry
+          python3 tools/validate_plugin.py examples/notice_demo/plugin.json --allow-missing-entry
           python3 -m unittest discover -s tests -p "test_*.py"
       - name: Build the static compatibility tool
         run: |

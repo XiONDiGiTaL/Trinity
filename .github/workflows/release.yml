@@ -41,12 +41,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: XiONDiGiTaL/EmblemWeave
+          ref: v0.1.48-beta.1
           path: EmblemWeave
 
       # clang-cl and lld-link, as tools/build-windows.ps1 uses: the host context
       # header uses clang vector and atomic extensions that cl.exe cannot
-      # compile.
-      - name: Build Trinity.dll
+      # compile. Configure fails if the selected EmblemWeave header is below
+      # NxModApi 7, so a stale checkout cannot silently drop notice support.
+      - name: Build and test Trinity.dll and the notice demo
         shell: cmd
         run: |
           set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -63,13 +65,16 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
             -DCMAKE_C_COMPILER="%CLANGDIR%/clang-cl.exe" -DCMAKE_CXX_COMPILER="%CLANGDIR%/clang-cl.exe" -DCMAKE_LINKER="%CLANGDIR%/lld-link.exe" ^
             -DNXP_NXMOD_ROOT="%GITHUB_WORKSPACE%/EmblemWeave/engine/fefw-recomp" ^
-            -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF || exit /b 1
-          cmake --build build --target trinity_core || exit /b 1
+            -DTRINITY_BUILD_TESTS=ON -DTRINITY_BUILD_DEMO=ON -DTRINITY_BUILD_EXAMPLES=ON || exit /b 1
+          cmake --build build || exit /b 1
+          ctest --test-dir build -C Release --output-on-failure || exit /b 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trinity-windows
-          path: build/Trinity.dll
+          path: |
+            build/Trinity.dll
+            build/NxpNoticeDemo.dll
           if-no-files-found: error
 
   linux:
@@ -81,16 +86,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: XiONDiGiTaL/EmblemWeave
+          ref: v0.1.48-beta.1
           path: EmblemWeave
       - name: Install the build tools
         run: sudo apt-get update -qq && sudo apt-get install -y cmake ninja-build g++
 
-      - name: Build libTrinity.so and trinity-compat
+      - name: Build and test libTrinity.so and the notice demo
         run: |
           cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DNXP_NXMOD_ROOT="$GITHUB_WORKSPACE/EmblemWeave/engine/fefw-recomp" \
-            -DTRINITY_BUILD_TESTS=OFF -DTRINITY_BUILD_DEMO=OFF -DTRINITY_BUILD_EXAMPLES=OFF
-          cmake --build build-linux --target trinity_core -j 4
+            -DTRINITY_BUILD_TESTS=ON -DTRINITY_BUILD_DEMO=ON -DTRINITY_BUILD_EXAMPLES=ON
+          cmake --build build-linux -j 4
+          ctest --test-dir build-linux --output-on-failure
           # Static trinity-compat so the release tool runs on older distributions without a matching libstdc++.
           g++ -std=c++17 -O2 -static -I include src/compat/compat.cpp src/compat/binary.cpp src/compat/graphics.cpp tools/compat/main.cpp -o build-linux/trinity-compat
           strip build-linux/trinity-compat
@@ -100,6 +107,7 @@ jobs:
           name: trinity-linux
           path: |
             build-linux/libTrinity.so
+            build-linux/libNxpNoticeDemo.so
             build-linux/trinity-compat
           if-no-files-found: error
 
@@ -150,7 +158,9 @@ jobs:
         run: |
           python tools/package_release.py --version "${{ steps.version.outputs.version }}" \
             --windows build/Trinity.dll \
+            --notice-demo-windows build/NxpNoticeDemo.dll \
             --linux build-linux/libTrinity.so \
+            --notice-demo-linux build-linux/libNxpNoticeDemo.so \
             --compat build-linux/trinity-compat \
             --out dist
           cat dist/SHA256SUMS
@@ -169,4 +179,4 @@ jobs:
             "dist/SHA256SUMS" \
             "dist/release.json" \
             --title "Trinity $VERSION" \
-            --notes "Windows x64 and Linux x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes trinity.compat version 1 through trinity.registry and the exported version/ABI interface."
+            --notes "Windows x64 and Linux x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes the size-safe NxModApi 7 notice adapter and nxp.notice v1 with log fallback, the notice example plugin, trinity.compat version 1 through trinity.registry and the exported version/ABI interface."
