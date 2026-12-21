@@ -367,7 +367,11 @@ rules, so a package a launcher accepts is a package Trinity's tools recognise:
   Python; `python tools/mod_compat.py PATH` prints what a folder holds, as JSON,
   and exits non-zero when nothing installable is found. EmblemWeave's
   `tools/check_mod_compat.py` checks the mirror and Python rules against the
-  canonical module; both repositories run it in CI.
+  canonical module; both repositories run it in CI. Trinity runs it through
+  `tools/check_emblemweave_compat.py`, which checks out the latest EmblemWeave
+  `main` before each attempt and retries briefly, so a simultaneous EmblemWeave
+  push does not fail the check on the previous commit. It refuses to update a
+  checkout with modified tracked files.
 - NRO plugins and executable or script files are reported as unsupported.
 
 The shared code classifies and validates packages; it does not load them. A DLL

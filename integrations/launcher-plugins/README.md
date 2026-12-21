@@ -25,7 +25,7 @@ EmblemWeave maintains its native implementation in `apps/emblemweave/src/trinity
 
 ## Mod classification
 
-`mod_compat.rs` mirrors EmblemWeave's `apps/emblemweave/src/modclass.rs`; `tools/mod_compat.py` provides the matching Python implementation. `EmblemWeave/tools/check_mod_compat.py --trinity PATH` (or `TRINITY_ROOT`) checks that these copies remain synchronized; EmblemWeave's CI runs it against this repository's `main` branch. This classification code is shared maintenance for the three projects and does not load or execute a mod.
+`mod_compat.rs` mirrors EmblemWeave's `apps/emblemweave/src/modclass.rs`; `tools/mod_compat.py` provides the matching Python implementation. `EmblemWeave/tools/check_mod_compat.py --trinity PATH` (or `TRINITY_ROOT`) checks that these copies remain synchronized. EmblemWeave's CI runs it against this repository's `main` branch. Trinity's CI runs `tools/check_emblemweave_compat.py`, which checks out the latest EmblemWeave `main` and retries a failing check for a short grace period so a simultaneous push to EmblemWeave does not cause a false failure. It refuses to update a checkout with modified tracked files. This classification code is shared maintenance for the three projects and does not load or execute a mod.
 
 ## Synchronization and validation
 
