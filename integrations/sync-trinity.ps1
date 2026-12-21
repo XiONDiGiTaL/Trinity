@@ -107,3 +107,4 @@ if ($Check -and $drift -gt 0) {
 if ($Check) {
     Write-Host "all Trinity mirrors match the canonical shared files"
 }
+exit 0

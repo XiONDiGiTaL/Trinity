@@ -40,3 +40,7 @@ not been modified.
 
 The EmblemWeave adapter is native Rust and embeds the snapshots at compile time,
 so it has no runtime dependency on this folder.
+
+`tests/test_sync_trinity.ps1` creates fixture launcher checkouts and checks the
+aligned, drift, pinned EmblemWeave skip and repair paths. The `Launcher patches`
+workflow runs it on Linux with PowerShell.

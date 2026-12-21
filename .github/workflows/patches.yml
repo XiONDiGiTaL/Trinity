@@ -13,6 +13,13 @@ on:
       - "tools/mod_compat.py"
       - "tests/test_mod_compat.py"
       - "integrations/launcher-plugins/mod_compat.rs"
+      - "integrations/sync-trinity.ps1"
+      - "integrations/README.md"
+      - "tests/test_sync_trinity.ps1"
+      - "shared/**"
+      - "ui/**"
+      - "assets/brand/trinity.png"
+      - "hosts/launchers/*/trinity.js"
       - ".github/workflows/patches.yml"
   pull_request:
     paths:
@@ -23,6 +30,13 @@ on:
       - "tools/mod_compat.py"
       - "tests/test_mod_compat.py"
       - "integrations/launcher-plugins/mod_compat.rs"
+      - "integrations/sync-trinity.ps1"
+      - "integrations/README.md"
+      - "tests/test_sync_trinity.ps1"
+      - "shared/**"
+      - "ui/**"
+      - "assets/brand/trinity.png"
+      - "hosts/launchers/*/trinity.js"
       - ".github/workflows/patches.yml"
   schedule:
     # Weekly, so a base that moves or a patch that rots is noticed without a push.
@@ -66,3 +80,14 @@ jobs:
       - run: python tests/test_mod_compat.py
         env:
           PYTHONPATH: .
+
+  sync-trinity:
+    name: Launcher mirror sync script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Build fixture launchers and exercise aligned, drift, pinned-snapshot skip
+      # and sync repair paths of integrations/sync-trinity.ps1.
+      - name: Test launcher mirror synchronization
+        shell: pwsh
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File tests/test_sync_trinity.ps1
