@@ -6,9 +6,9 @@
 
 **A shared code-mod contract for three independent *Fire Emblem: Fortune's Weave* projects.**
 
-Trinity is a native plugin framework. It gives compatible code mods one versioned C ABI instead of a separate build per
-launcher, and it gives host projects one place to load, sandbox and draw those mods. It also ships a format-independent
-asset-composition engine, ModWeave, that hosts can call when two mods edit the same game file.
+Trinity is the shared native code-mod layer maintained for these three projects. It gives compatible mods one versioned C ABI
+instead of a separate integration for each launcher, and provides shared plugin services and host-owned presentation. It also
+contains ModWeave, the shared asset-composition engine used by the launchers when multiple mods edit the same game file.
 
 Trinity is not a launcher, a mod manager, a game runtime or a fork of any host project. Each host keeps its own shell,
 input model, settings, release path and identity.
@@ -19,7 +19,9 @@ input model, settings, release path and identity.
 | [fefw-recomp](https://github.com/metrist38/fefw-recomp) | Tauri/Vite launcher and its recompiled game runtime |
 | [ObeliskChamber](https://github.com/xinthefreefallxai/ObeliskChamber) | Tauri/Vite launcher and its recompiled game runtime |
 
-Trinity is maintained in this repository. The three hosts remain their own work.
+Trinity is maintained here for these three launchers only. It is not a general-purpose framework or an invitation for unrelated
+projects to embed, fork, or independently integrate it. Each launcher retains ownership of its own runtime and host-specific
+capabilities.
 
 ## Table of contents
 
@@ -50,7 +52,8 @@ Trinity is maintained in this repository. The three hosts remain their own work.
 Latest published release: **0.3.0** (its binaries predate the notice implementation). Current source version:
 **0.4.0**, release-ready but not yet tagged or published. The public ABI is **NXP v1**, `trinity.registry` is
 version 1, the ModWeave contract is `kApiVersion` 1, and the compatibility adapter supports `NxModApi` tables 3, 4,
-5, 6 and 7, including the size-safe NxModApi 7 `notice` callback and the optional `nxp.notice` interface.
+5, 6 and 7. NxModApi 7 is an optional EmblemWeave extension, not a Trinity-wide minimum and not a requirement for fefw-recomp
+or ObeliskChamber. The adapter validates each runtime table's version and size and exposes optional features only when present.
 
 Support is claimed only at the level that was actually observed:
 
@@ -222,42 +225,25 @@ ported mods has not been verified. Steam Deck and Proton are untested here.
 
 ## Installation
 
-End users do not need a compiler, CMake, an SDK or Visual Studio. The latest published archives are
-[Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0); its binaries predate the notice
-implementation. The next release-ready 0.4.0 build is produced by the release workflow (not published yet) and adds
-the notice adapter and example plugin:
+Trinity is distributed as a shared component of EmblemWeave, fefw-recomp and ObeliskChamber. End users should obtain it
+through the relevant launcher or its official release package. Do not build Trinity or manually integrate it into an
+unrelated project.
 
-| Platform | Asset | Payload |
-| --- | --- | --- |
-| Windows x64 | `Trinity-v<version>-windows-x64.zip` | `TrinityCore/exefs/Trinity.dll`, `TrinityCore/examples/notice_demo/NxpNoticeDemo.dll`, `TrinityCore/plugin.json`, NXP and registry headers/docs |
-| Linux x64 | `Trinity-v<version>-linux-x64.tar.gz` | `TrinityCore/lib/libTrinity.so`, `TrinityCore/examples/notice_demo/libNxpNoticeDemo.so`, `TrinityCore/plugin.json`, NXP and registry headers/docs |
+The latest published release is [Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0). The 0.4.0
+source is being prepared for a later release; it is not published yet. Release contents, checksums and supported
+installation paths for the three launchers are documented in [docs/INSTALL.md](docs/INSTALL.md).
 
-`SHA256SUMS` and `release.json` sit beside the archives; verify before extracting. For 0.4.0 `release.json` also
-records the NxModApi version, notice interface metadata and both components.
+## Maintainer build and validation
 
-For fefw-recomp and ObeliskChamber the dependency-free installer writes only `<host>/mods/TrinityCore`:
+These commands are for contributors maintaining Trinity itself, not instructions for third-party projects to embed it.
+The compatibility adapter is compiled against the current EmblemWeave public headers (NxModApi 7) so it can recognize
+the newest appended callback. This is a build-time header dependency only: at runtime, the adapter validates each host's
+actual NxModApi version and declared structure size and remains compatible with API 3, 4, 5 and 6. fefw-recomp and
+ObeliskChamber do not need to adopt API 7.
 
-```powershell
-python tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --version 0.4.0
-python tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version 0.4.0
-```
+Requirements: **CMake 3.20+**, **Ninja**, and a C++17 compiler.
 
-Use `--version 0.3.0` while 0.4.0 is not yet published; the newer payload includes the notice implementation and
-preserves `.nxp-settings.ini` and the existing folder layout.
-
-Launchers with drop-in discovery also accept a payload beside their own executable or under `plugins/`; for EmblemWeave
-the module is staged into `data/play/mods` (or `%APPDATA%\EmblemWeave\play\mods`). A drop-in DLL takes precedence over an
-embedded payload. Offline bundles, host bundles and checksum verification are in [docs/INSTALL.md](docs/INSTALL.md);
-the host-side hookup is in [integrations/launcher-plugins](integrations/launcher-plugins/README.md).
-
-## Building from source
-
-Requirements: **CMake 3.20+**, **Ninja**, and a C++17 compiler. The compatibility adapter also needs the public host
-headers from an EmblemWeave API 7 checkout (`v0.1.48-beta.1` or later); configuration fails if the selected
-`mod_api.h` is older than API 7, so a stale checkout cannot silently omit notice support. A native adapter that only
-includes `include/nxp/nxp.h` and `include/trinity/*.h` does not need the host header.
-
-**Windows x64** — Visual Studio 2022+ with the `clang-cl`/`lld-link` binaries the workspace uses:
+**Windows x64**:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Trinity/tools/build-windows.ps1
@@ -272,18 +258,7 @@ cmake --build build-linux
 ctest --test-dir build-linux --output-on-failure
 ```
 
-Both builds produce the plugin (`Trinity.dll` / `libTrinity.so`), the demo plugin, the registry provider and consumer
-modules, the host harnesses and the `trinity-modweave` CLI. CMake options:
-
-| Option | Default | Effect |
-| --- | --- | --- |
-| `NXP_NXMOD_ROOT` | `../EmblemWeave/engine/fefw-recomp` | Checkout that supplies the NxModApi 7 `runtime/include/nxrt/mod_api.h` and `recomp/include/nxrecomp/ctx.h`; older API headers fail configuration |
-| `TRINITY_BUILD_TESTS` | `ON` | Host harnesses, ABI tests, notice concurrency/fallback tests, registry and ModWeave tests |
-| `TRINITY_BUILD_DEMO` | `ON` | `NxpDemo` hello-panel plugin, `NxpNoticeDemo` notice example and the `nxp.input` example |
-| `TRINITY_BUILD_EXAMPLES` | `ON` | Separate registry provider and consumer modules |
-| `TRINITY_BUILD_RUNTIME_PROBE` | `OFF` | Windows-only EmblemWeave registry probe |
-
-Full per-platform notes, including the exact output files: [docs/BUILDING.md](docs/BUILDING.md).
+Full maintainer build and test notes: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Player notices and developer recipes
 
