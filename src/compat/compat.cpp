@@ -701,7 +701,10 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
             }
             if (ext == "exe" || ext == "bat" || ext == "cmd" || ext == "ps1" || ext == "sh" || ext == "py" || ext == "js") {
                 Component& c = slot(package.components, ComponentKind::EmulatorScript);
-                c.status = Status::Unsupported;
+                // NRO plugins and scripts share this slot. A script must not
+                // overwrite the recoverable native-port status when directory
+                // iteration visits it after an NRO file.
+                if (c.status != Status::NativePortRequired) c.status = Status::Unsupported;
                 c.detail = "a script or program";
                 c.reason = "a script is never run during analysis or install";
                 c.bytes += size;
@@ -733,7 +736,8 @@ Package analyze(const std::string& root, const AnalyzeOptions& options) {
         }
         if (ext == "exe" || ext == "bat" || ext == "cmd" || ext == "ps1" || ext == "sh" || ext == "py" || ext == "js") {
             Component& c = slot(package.components, ComponentKind::EmulatorScript);
-            c.status = Status::Unsupported;
+            // Keep NRO's native-port status regardless of directory order.
+            if (c.status != Status::NativePortRequired) c.status = Status::Unsupported;
             c.detail = "a script or program";
             c.reason = "a script is never run during analysis or install";
             c.bytes += size;
