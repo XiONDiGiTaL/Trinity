@@ -2,6 +2,8 @@
 
 Status: 21 December 2026. The public claims in the README and the launcher catalog must match this file. The notice rows in section 2e were checked against the public headers and runtime source of all three hosts on 21 December 2026; the launcher descriptions in section 4 were checked against the EmblemWeave source on 8 December 2026.
 
+**NxModApi 7 is not a minimum requirement for Trinity's supported hosts.** It is an optional EmblemWeave extension. Trinity is built against the current EmblemWeave API 7 headers, but its compatibility adapter must continue to accept runtime API 3, 4, 5 and 6 tables using version and structure-size checks. fefw-recomp and ObeliskChamber remain on API 6; they do not need an API 7 upgrade to keep using Trinity.
+
 ## 1. Evidence levels
 
 Every claim uses one of these labels:
