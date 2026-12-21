@@ -2,7 +2,7 @@
 
 Trinity is a shared component of EmblemWeave, fefw-recomp and ObeliskChamber. End users should use the installation or update path provided by the relevant launcher or its official project instructions. This document covers only those three projects; it is not a guide for unrelated applications to incorporate Trinity.
 
-The latest published Trinity release is 0.3.0. The 0.4.0 source and package changes are being prepared for a later release and are not published yet. Do not use a development artifact as though it were an official release.
+The latest published Trinity release is 0.4.0. Do not use a development artifact as though it were an official release.
 
 ## Release artifacts
 

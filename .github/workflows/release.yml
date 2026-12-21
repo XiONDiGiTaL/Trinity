@@ -180,3 +180,29 @@ jobs:
             "dist/release.json" \
             --title "Trinity $VERSION" \
             --notes "Windows x64 and Linux x64 runtime for EmblemWeave, fefw-recomp and ObeliskChamber. Publishes the size-safe NxModApi 7 notice adapter and nxp.notice v1 with log fallback, the notice example plugin, trinity.compat version 1 through trinity.registry and the exported version/ABI interface."
+
+      # Read the live release back after gh release create. This catches missing
+      # or changed uploads, stale SHA256SUMS/release.json metadata, archive
+      # layout or binary marker drift, and packaged docs that still say this
+      # version is unpublished or name an older latest release.
+      - name: Verify the published release
+        if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          work="$RUNNER_TEMP/published-release"
+          rm -rf "$work"
+          mkdir -p "$work/assets"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,name,isDraft,isPrerelease,publishedAt,url,assets \
+            > "$work/release-view.json"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*' --dir "$work/assets" --clobber
+          python tools/verify_published_release.py \
+            --version "$version" \
+            --tag "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --release-json "$work/release-view.json" \
+            --assets-dir "$work/assets"
