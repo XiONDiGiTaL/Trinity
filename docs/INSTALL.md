@@ -6,9 +6,7 @@ payload is release-ready in source and adds the NxModApi 7 notice adapter and
 notice example plugin; v0.3.0 is the latest published release, and its binaries
 predate the notice implementation.
 
-Launcher maintainers integrating Trinity into a host build should read
-[HOST-INTEGRATION.md](HOST-INTEGRATION.md) for loading, version checks, updates
-and error handling.
+Trinity is maintained for three launchers only: EmblemWeave, fefw-recomp and ObeliskChamber. This document covers their existing installation paths; it is not a guide for unrelated applications to incorporate Trinity.
 
 ## Official release assets
 
@@ -61,8 +59,7 @@ code-mod loader.
 
 A bare DLL is enough; `plugin.json` is copied when supplied. An installed newer
 version is not downgraded by an older package, and `.nxp-settings.ini` is
-preserved. Launcher maintainers can use the prepared module and patches in
-[integrations/launcher-plugins](../integrations/launcher-plugins/README.md).
+preserved. Each launcher retains its own installation and update implementation.
 
 This path was verified on all three hosts on 25 November 2026: root and
 `plugins/` placements (including a nested `TrinityCore/exefs` package) restored
@@ -157,9 +154,9 @@ registered. A file check is not gameplay evidence. See the host's
 for the UI and recovery details; the updater's release asset selection and
 checksum rules are implemented in `apps/emblemweave/src/trinity_update.rs`.
 
-## Bundled distribution for host maintainers
+## Existing launcher package handling
 
-Host releases that must work offline can vendor the verified payload:
+The three supported launchers may bundle a verified payload in their own release when required for offline operation:
 
 ```bash
 python Trinity/tools/install_trinity.py --version 0.4.0 --platform windows-x64 \
@@ -167,7 +164,7 @@ python Trinity/tools/install_trinity.py --version 0.4.0 --platform windows-x64 \
 ```
 
 This verifies the official archive and stages only `TrinityCore/`; it does not
-write to a host profile. Copy that folder into the host's bundled mods location
+write to a host profile. The launcher copies that folder into its existing bundled mods location
 (for example `mods/` for fefw-recomp or ObeliskChamber, or `data/play/mods/`
 for EmblemWeave). At first run, compare `plugin.json` with the installed copy,
 write the payload if the installed copy is older or absent, and keep the user's
