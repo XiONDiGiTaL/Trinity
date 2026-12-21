@@ -49,8 +49,7 @@ capabilities.
 
 ## Project status
 
-Latest published release: **0.3.0** (its binaries predate the notice implementation). Current source version:
-**0.4.0**, release-ready but not yet tagged or published. The public ABI is **NXP v1**, `trinity.registry` is
+Latest published release: **0.4.0** (21 December 2026, [release](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.4.0)). The public ABI is **NXP v1**, `trinity.registry` is
 version 1, the ModWeave contract is `kApiVersion` 1, and the compatibility adapter supports `NxModApi` tables 3, 4,
 5, 6 and 7. NxModApi 7 is an optional EmblemWeave extension, not a Trinity-wide minimum and not a requirement for fefw-recomp
 or ObeliskChamber. The adapter validates each runtime table's version and size and exposes optional features only when present.
@@ -229,9 +228,7 @@ Trinity is distributed as a shared component of EmblemWeave, fefw-recomp and Obe
 through the relevant launcher or its official release package. Do not build Trinity or manually integrate it into an
 unrelated project.
 
-The latest published release is [Trinity 0.3.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.3.0). The 0.4.0
-source is being prepared for a later release; it is not published yet. Release contents, checksums and supported
-installation paths for the three launchers are documented in [docs/INSTALL.md](docs/INSTALL.md).
+The latest published release is [Trinity 0.4.0](https://github.com/XiONDiGiTaL/Trinity/releases/tag/v0.4.0). Release contents, checksums and supported installation paths for the three launchers are documented in [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Maintainer build and validation
 
@@ -406,7 +403,7 @@ dist/                          built release artifacts
 | [docs/RENDERING.md](docs/RENDERING.md) | Render-hook research and the implemented `nxp.render` v1 |
 | [docs/PREFIXES.md](docs/PREFIXES.md) | Shared namespace registry and third-party provider policy |
 | [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Licensing and provenance |
-| [docs/RELEASE-0.4.0.md](docs/RELEASE-0.4.0.md) | Release notes for the release-ready 0.4.0 source (not yet published) |
+| [docs/RELEASE-0.4.0.md](docs/RELEASE-0.4.0.md) | Release notes for the published 0.4.0 release |
 | [docs/RELEASE-0.3.0.md](docs/RELEASE-0.3.0.md) | Previous published release notes |
 | [docs/evidence/](docs/evidence/README.md) | Launcher captures and what they show |
 | [docs/README.md](docs/README.md) | Index of repository documentation |

@@ -13,7 +13,7 @@
 | [GRAPHICS_COMPAT.md](GRAPHICS_COMPAT.md) | Native Linux graphics compatibility architecture, binary analyzer, shader library, layers and limits |
 | [PREFIXES.md](PREFIXES.md) | Project prefix registry, third-party provider policy and issue #165 relationship |
 | [BUILDING.md](BUILDING.md) | Contributor build and test instructions for Windows and Linux |
-| [RELEASE-0.4.0.md](RELEASE-0.4.0.md) | Release notes for the release-ready 0.4.0 source (not yet published) |
+| [RELEASE-0.4.0.md](RELEASE-0.4.0.md) | Release notes for the published 0.4.0 release |
 | [RELEASE-0.3.0.md](RELEASE-0.3.0.md) | Previous published release notes |
 | [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | Previous release notes |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Licensing and provenance |

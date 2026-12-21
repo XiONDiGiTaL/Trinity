@@ -245,9 +245,9 @@ such a runtime is built and actually exercised.
 
 Copies of the native Linux EmblemWeave developer runtime were run in temporary
 folders, separately from the live config and save, with a copied save profile,
-the `/mnt/WD/FEFW` update 131072 data, the packaged 0.4.0 Linux `libTrinity.so`
-(SHA-256 `72da449f...4725`) and `libNxpNoticeDemo.so` (`ee198aae...6910`), and a
-1280x720 window. The window and title screen rendered ("FIRE EMBLEM FORTUNE'S
+the `/mnt/WD/FEFW` update 131072 data, a pre-publication 0.4.0 build of the
+Linux `libTrinity.so` (SHA-256 `72da449f...4725`) and `libNxpNoticeDemo.so`
+(`ee198aae...6910`), and a 1280x720 window. The window and title screen rendered ("FIRE EMBLEM FORTUNE'S
 WEAVE", Ver. 131072).
 
 - **API 7 copy:** the runtime published `nxp.host v1, nxp.input v1, nxp.capture v1,
@@ -258,6 +258,14 @@ WEAVE", Ver. 131072).
   show the notice demo's ERROR, WARNING, background-worker WARNING, INFO and
   SUCCESS cards over the title screen. The runtime reached `max_seconds`, logged
   `end-of-run teardown returned`, and exited with its deadline code 124.
+- **Published v0.4.0 Linux binaries:** the downloaded release `libTrinity.so`
+  (SHA-256 `4c0b1db3...6a63`) and `libNxpNoticeDemo.so` (`799a50ec...19c6`) were
+  copied into a separate native Linux `fefw` run folder with isolated save and
+  caches. The log reported `Trinity Core 0.4.0 on fefw-recomp (nxmod-api-7)`, `nxp.notice available: host-rendered player notices enabled`,
+  both mods loaded and started, the first frame presented at 1280x720, and
+  `end-of-run teardown returned` at the deadline (exit 124). This confirms the
+  published ELF artifacts load and initialize; the notice-card captures above
+  are from the pre-publication build.
 - **API 6 host surface:** because the published native Linux 0.1.47 API 6 runtime
   cannot load ELF `.so` code mods, a second copy of the developer runtime was
   run with an API 6 host-surface shim: each mod's `NxModApi` table had version 6
@@ -409,9 +417,10 @@ EmblemWeave's `docs/MOD_FORMATS.md`.
 | Source audit: EmblemWeave API 7 notice callback/native interface/queue; neither ObeliskChamber nor fefw-recomp exposes notices | S | Section 2e; headers and runtime source at the named revisions; EmblemWeave live window check is section 2f |
 | Trinity Core 0.4.0 and NoticeDemo render API 7 notices in a live native Linux EmblemWeave window | L, R, V | 21 December 2026, 1280x720 copy of developer runtime; log `nxmod-api-7` and `nxp.notice available`; title-screen captures show ERROR, WARNING, background-worker WARNING, INFO and SUCCESS cards; deadline teardown exit 124 (section 2f) |
 | Trinity Core 0.4.0 adapts to an API 6 host surface in a live native Linux EmblemWeave copy | L, R | 21 December 2026; NxModApi version 6 / size 208 / no notice callback and `nxp.notice` lookup NULL; log `nxmod-api-6`, capabilities `0x000057ff`, `nxp.notice unavailable`, demo log fallback; title captures show no notice card; exit 124 (section 2f) |
+| Published v0.4.0 Linux binaries load in a native Linux fefw window | L, R | 21 December 2026; downloaded release `libTrinity.so` and `libNxpNoticeDemo.so`; log `nxp.notice available`, both mods started, first frame 1280x720, teardown exit 124 (section 2f) |
 | Native Linux EmblemWeave 0.1.47 API 6 runtime boots a window but loads no ELF `.so` mods | L | 21 December 2026, 1280x720 window, 0 installed mods; loader scans `exefs/*.dll` only (section 2f) |
 | Full 0.4.0 suite passes on Linux x64 and Windows x64 | C, R | 34/34 CTest on Linux x64 (Release, including the `modweave_byte_cli` regression test, plus AddressSanitizer/UBSan with leak detection off; notice/demo tests also pass under ThreadSanitizer); 27/27 CTest on Windows x64 in release workflow run 50809778998, 21 December 2026 |
-| 0.4.0 release packaging includes the notice demo, manifests, metadata and checksums | C | Release workflow package job passed on 21 December 2026 and stopped before publishing; archives, `SHA256SUMS` and `release.json` contain both `Trinity` runtimes and both `NxpNoticeDemo` binaries |
+| 0.4.0 release packaging includes the notice demo, manifests, metadata and checksums | C, A | Release workflow run 50811398920 published v0.4.0 on 21 December 2026; downloaded Linux archive SHA-256 `53e9d657...ec32e` and Windows archive `feffc83c...861e9` match `SHA256SUMS`; `release.json` reports version 0.4.0, tag `v0.4.0`, NXP ABI 1-1, NxModApi 7, `nxp.notice` v1, Core 0.4.0 and Notice Demo 0.2.0 |
 | `nxp.graphics` v1 ABI and service behaviour | C, R | `nxp_abi` passed; CTest 28/28; runtime `nxmod_nxp` 14/14 passed on Linux |
 | Win32 shim classification checks imported API names, not only DLL names | C, R | `compat_analysis` and `win32_compat_shim` passed on Linux 2026-12-20; covered `GetTickCount64`, `GetAsyncKeyState` and static `XInputGetState` stay `shim-compatible`; `CreateFileW`, `_wfopen` and `GetKeyState` are `source-recompile` with `missing_shim_imports`; `MessageBoxA` stays blocked |
 | Installer rejects traversal, case-insensitive duplicates, links, special entries and oversized members | C, R | `tests/test_install_trinity.py` passed (10 cases); payload is checked before the target changes |
@@ -513,9 +522,8 @@ tested.
    `nxp_input_host_test` and `nxp_no_optional_host_test`); the EmblemWeave development runtime answers both names
    through `nxmod::interfaces()`, but no run has held input or captured a frame in
    gameplay, so no gameplay claim is made for them.
-8. When authorized, tag and run the 0.4.0 release workflow to publish `Trinity.dll`,
-   `libTrinity.so`, the notice demo and the updated manifests; the published
-   v0.3.0 assets remain the legacy build and are not retroactively upgraded.
+8. Validate the published 0.4.0 release on a live Windows runtime; the v0.3.0
+   assets remain the legacy build and are not retroactively upgraded.
 
 ## 8. Reporting rule
 

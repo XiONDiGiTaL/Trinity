@@ -34,7 +34,7 @@ python Trinity/tools/install_trinity.py --host-dir "C:\path\to\fefw-recomp" --ve
 python Trinity/tools/install_trinity.py --host-dir "C:\path\to\ObeliskChamber" --version <published-version>
 ```
 
-Use a published version and its matching checksum file. Do not point end users at an unpublished 0.4.0 development artifact. Preserve the existing settings file and installed package when it is newer than the package being offered.
+Use a published version and its matching checksum file. Preserve the existing settings file and installed package when it is newer than the package being offered.
 
 ## Optional capabilities
 

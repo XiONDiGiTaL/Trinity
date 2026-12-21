@@ -3,7 +3,7 @@
 Trinity 0.4.0 hardens and completes the shared player-notice path across
 NxModApi 7 and NXP, keeps NxModApi 3–6 compatibility, and packages the updated
 core, headers, manifests and notice example plugin. These notes describe the
-release-ready 0.4.0 source; publishing the archives is a separate release step.
+release published on 21 December 2026.
 
 ## Artifacts
 
